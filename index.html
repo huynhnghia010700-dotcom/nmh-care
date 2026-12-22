@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1A435A" />
+<title>NMH Care – Quản lý phòng khám</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  :root{--p:#1A435A;--s:#4987A4;--l:#D3EBF9;--bg:#F6FBFF}
+  html,body{background:var(--bg);color:#0f2733;font-family:Poppins,"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  .app{max-width:480px;margin:0 auto;min-height:100vh;position:relative;padding-bottom:96px}
+  .card{background:#fff;border:1px solid #e3eef6;border-radius:18px;box-shadow:0 2px 10px rgba(26,67,90,.05)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:14px;font-weight:600;padding:10px 16px;transition:transform .1s}
+  .btn:active{transform:scale(.97)}
+  .btn-p{background:var(--p);color:#fff}
+  .btn-s{background:var(--l);color:var(--p)}
+  .btn-d{background:#fde8e8;color:#b42318}
+  .inp{width:100%;border:1px solid #d7e6f0;background:#fff;border-radius:12px;padding:10px 12px;font-size:15px;outline:none}
+  .inp:focus{border-color:var(--s);box-shadow:0 0 0 3px rgba(73,135,164,.15)}
+  .lbl{font-size:12px;font-weight:600;color:#4b6878;margin-bottom:4px;display:block}
+  .chip{white-space:nowrap;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;background:#fff;border:1px solid #d7e6f0;color:#4b6878}
+  .chip.on{background:var(--p);border-color:var(--p);color:#fff}
+  .nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-top:1px solid #e3eef6;padding:6px 6px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(5,1fr);z-index:30}
+  .nav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:#7b95a3;padding:4px 0}
+  .nav button.on{color:var(--p)}
+  .fab{width:54px;height:54px;border-radius:18px;background:linear-gradient(135deg,var(--s),var(--p));color:#fff;display:flex;align-items:center;justify-content:center;margin-top:-26px;box-shadow:0 8px 20px rgba(26,67,90,.35)}
+  .sheet-bg{position:fixed;inset:0;background:rgba(10,30,40,.45);z-index:40;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
+  .sheet{background:var(--bg);width:100%;max-width:480px;max-height:92vh;overflow-y:auto;border-radius:24px 24px 0 0;padding:8px 16px calc(20px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+  .grab{width:40px;height:5px;border-radius:9px;background:#c9dbe6;margin:4px auto 10px}
+  @keyframes up{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--p);color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.2);animation:fade .2s}
+  .hero{background:linear-gradient(135deg,#1A435A 0%,#2b6583 60%,#4987A4 100%);color:#fff;border-radius:0 0 28px 28px}
+  .noscroll::-webkit-scrollbar{display:none}
+  .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+  #print{display:none}
+  @media print{
+    body *{visibility:hidden}
+    #print,#print *{visibility:visible}
+    #print{display:block;position:absolute;left:0;top:0;width:100%;padding:24px;color:#000;background:#fff}
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<nav class="nav" id="nav"></nav>
+<div id="layer"></div>
+<div id="print"></div>
+
+<script>
+/* ================= Icons ================= */
+const P = {
+  home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  users:'M16 20v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 10a4 4 0 100-8 4 4 0 000 8zM22 20v-2a4 4 0 00-3-3.87M16 2.13a4 4 0 010 7.75',
+  plus:'M12 5v14M5 12h14',
+  pill:'M10.5 20.5l10-10a4.95 4.95 0 00-7-7l-10 10a4.95 4.95 0 007 7zM8.5 8.5l7 7',
+  chart:'M3 3v18h18M7 15l4-4 3 3 5-6',
+  search:'M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.35-4.35',
+  x:'M18 6L6 18M6 6l12 12',
+  gear:'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z',
+  file:'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M8 13h8M8 17h5',
+  alert:'M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01',
+  phone:'M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0122 16.92z',
+  edit:'M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4z',
+  trash:'M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6',
+  print:'M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z',
+  box:'M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16zM3.27 6.96L12 12.01l8.73-5.05M12 22.08V12',
+  check:'M20 6L9 17l-5-5',
+  back:'M15 18l-6-6 6-6',
+  cash:'M2 6h20v12H2zM12 15a3 3 0 100-6 3 3 0 000 6zM6 12h.01M18 12h.01',
+};
+const ic=(n,s=20,w=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
+
+/* ================= Utils ================= */
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+const money=n=>(Math.round(n||0)).toLocaleString('vi-VN')+'đ';
+const shortMoney=n=>n>=1e6?(n/1e6).toFixed(n>=1e7?0:1).replace('.',',')+'tr':n>=1e3?Math.round(n/1e3)+'k':String(n);
+const pad=n=>String(n).padStart(2,'0');
+const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const dayISO=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const vnDate=iso=>{if(!iso)return'';const [y,m,d]=iso.slice(0,10).split('-');return `${d}/${m}/${y}`};
+const vnTime=iso=>{const d=new Date(iso);return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth()+1)}`};
+const age=dob=>{if(!dob)return'';const d=new Date(dob),n=new Date();let a=n.getFullYear()-d.getFullYear();if(n<new Date(n.getFullYear(),d.getMonth(),d.getDate()))a--;return a};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase();
+const initials=n=>{const p=String(n).trim().split(/\s+/);return (p.length>1?p[p.length-2][0]+p[p.length-1][0]:p[0][0]||'?').toUpperCase()};
+const daysUntil=iso=>Math.ceil((new Date(iso)-new Date(todayISO()))/864e5);
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1800)}
+
+/* ================= Store ================= */
+const KEY='nmhcare_v1';
+let db;
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function load(){
+  try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){db=null}
+  if(!db||!db.patients)db=seed();
+}
+function seed(){
+  const now=new Date();
+  const back=(d,h=9)=>{const x=new Date(now);x.setDate(x.getDate()-d);x.setHours(h,Math.floor(Math.random()*60));return x.toISOString()};
+  const exp=m=>{const x=new Date(now);x.setMonth(x.getMonth()+m);return dayISO(x)};
+  const meds=[
+    ['T001','Paracetamol','500mg','Viên nén','viên',1000,500,320,50,exp(14)],
+    ['T002','Amoxicillin','500mg','Viên nang','viên',2500,1400,180,40,exp(9)],
+    ['T003','Omeprazole','20mg','Viên nang','viên',3000,1600,25,30,exp(1)],
+    ['T004','Loratadine','10mg','Viên nén','viên',2000,900,90,30,exp(18)],
+    ['T005','Vitamin C','500mg','Viên sủi','viên',3500,2000,60,20,exp(6)],
+    ['T006','Oresol','27,9g','Gói bột','gói',4000,2500,12,20,exp(10)],
+    ['T007','Amlodipine','5mg','Viên nén','viên',1500,700,200,50,exp(20)],
+    ['T008','Metformin','850mg','Viên nén','viên',1800,800,150,50,exp(0)],
+    ['T009','Siro ho Prospan','100ml','Chai','chai',85000,62000,8,5,exp(11)],
+    ['T010','Natri clorid 0,9%','10ml','Lọ nhỏ mắt','lọ',5000,2500,40,15,exp(16)],
+  ].map(([code,name,strength,form,unit,price,cost,stock,minStock,expiry])=>({id:uid(),code,name,strength,form,unit,price,cost,stock,minStock,expiry}));
+  const pats=[
+    ['BN0001','Nguyễn Văn An','1958-03-12','Nam','0912345678','12 Lê Lợi, Q.1','Tăng huyết áp','Penicillin'],
+    ['BN0002','Trần Thị Bình','1985-07-21','Nữ','0987654321','45 Hai Bà Trưng, Q.3','',''],
+    ['BN0003','Lê Hoàng Cường','1972-11-02','Nam','0903111222','8 Nguyễn Trãi, Q.5','Đái tháo đường type 2',''],
+    ['BN0004','Phạm Thu Dung','2016-05-30','Nữ','0938222333','102 CMT8, Q.10','Hen phế quản','Aspirin'],
+    ['BN0005','Hoàng Minh Đức','1990-01-15','Nam','0977444555','27 Võ Văn Tần, Q.3','',''],
+    ['BN0006','Võ Thị Hạnh','1949-09-09','Nữ','0909666777','5 Pasteur, Q.1','Loãng xương, THA',''],
+  ].map(([code,name,dob,gender,phone,address,history,allergies],i)=>({id:uid(),code,name,dob,gender,phone,address,history,allergies,createdAt:back(30-i)}));
+  const M=c=>meds.find(m=>m.code===c);
+  const it=(c,s,t,c2,to,days,note='Uống sau ăn')=>{const m=M(c);const per=s+t+c2+to;return {medId:m.id,name:m.name+' '+m.strength,unit:m.unit,price:m.price,cost:m.cost,sang:s,trua:t,chieu:c2,toi:to,days,qty:per*days,note}};
+  const rx=[
+    [0,0,'Tăng huyết áp',[it('T007',1,0,0,0,30)],150000,true,8],
+    [1,0,'Viêm họng cấp',[it('T002',1,0,1,0,7),it('T001',1,0,1,0,3),it('T009',0,0,0,1,1,'5ml/lần trước ngủ')],150000,true,10],
+    [2,1,'Đái tháo đường type 2',[it('T008',1,0,1,0,30)],150000,true,14],
+    [3,3,'Viêm mũi dị ứng',[it('T004',0,0,0,1,10),it('T010',1,0,1,0,1,'Nhỏ mũi')],120000,true,9],
+    [4,0,'Rối loạn tiêu hoá',[it('T003',1,0,0,0,14),it('T006',1,0,1,0,3,'Pha 200ml nước')],150000,false,15],
+    [2,2,'Cảm cúm',[it('T001',1,1,1,0,3),it('T005',1,0,0,0,7)],100000,true,11],
+    [3,4,'Đau dạ dày',[it('T003',1,0,0,0,7)],150000,true,16],
+    [5,5,'Tăng huyết áp',[it('T007',1,0,0,0,30)],150000,true,9],
+    [6,1,'Sốt siêu vi',[it('T001',1,1,1,1,3),it('T006',1,1,0,0,2)],150000,true,10],
+    [8,3,'Ho kéo dài',[it('T009',1,0,1,0,1,'5ml/lần')],120000,true,15],
+    [10,2,'Tái khám ĐTĐ',[it('T008',1,0,1,0,30)],100000,true,8],
+    [12,0,'Tái khám THA',[it('T007',1,0,0,0,30)],100000,true,9],
+  ].map(([d,pi,dx,items,fee,paid,h],i)=>{const r={id:uid(),code:'DT'+String(i+1).padStart(4,'0'),patientId:pats[pi].id,date:back(d,h),diagnosis:dx,note:'Tái khám khi có bất thường',items,fee,paid};return r});
+  return {settings:{clinic:'Phòng khám NMH Care',doctor:'BS. Nguyễn Minh Hải',address:'123 Đường ABC, TP.HCM',phone:'0900 000 000'},patients:pats,medicines:meds,prescriptions:rx,incomes:[],seq:{bn:6,dt:12,t:10}};
+}
+const pById=id=>db.patients.find(p=>p.id===id);
+const mById=id=>db.medicines.find(m=>m.id===id);
+const rxMed=r=>r.items.reduce((s,i)=>s+i.qty*i.price,0);
+const rxCost=r=>r.items.reduce((s,i)=>s+i.qty*(i.cost||0),0);
+const rxTotal=r=>rxMed(r)+(+r.fee||0);
+const usage=i=>{const a=[];if(i.sang)a.push(`sáng ${i.sang}`);if(i.trua)a.push(`trưa ${i.trua}`);if(i.chieu)a.push(`chiều ${i.chieu}`);if(i.toi)a.push(`tối ${i.toi}`);return a.length?a.join(', ')+` ${i.unit}`:''};
+
+/* ================= State / Router ================= */
+const S={tab:'home',q:'',medFilter:'all',revRange:'7',rxQ:'',draft:null};
+const TABS=[['home','Tổng quan','home'],['patients','Bệnh nhân','users'],['rx','Kê đơn','plus'],['meds','Tủ thuốc','pill'],['revenue','Doanh thu','chart']];
+function go(t){S.tab=t;if(t==='rx'&&!S.draft)newDraft();render();window.scrollTo(0,0)}
+function render(){
+  $('#nav').innerHTML=TABS.map(([k,l,i])=>k==='rx'
+    ?`<button onclick="go('rx')" class="${S.tab===k?'on':''}"><span class="fab">${ic(i,26,2.5)}</span><span>${l}</span></button>`
+    :`<button onclick="go('${k}')" class="${S.tab===k?'on':''}">${ic(i,22)}<span>${l}</span></button>`).join('');
+  $('#app').innerHTML=({home:vHome,patients:vPatients,rx:vRx,meds:vMeds,revenue:vRevenue})[S.tab]();
+}
+function header(title,sub,right=''){
+  return `<div class="sticky top-0 z-20 bg-[#F6FBFF]/90 backdrop-blur px-4 pt-4 pb-3 flex items-center justify-between">
+    <div><h1 class="text-xl font-bold text-[#1A435A]">${title}</h1>${sub?`<p class="text-xs text-[#6b8796]">${sub}</p>`:''}</div>${right}</div>`;
+}
+
+/* ================= Sheets ================= */
+function sheet(html){
+  $('#layer').innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet"><div class="grab"></div>${html}</div></div>`;
+  document.body.style.overflow='hidden';
+}
+function closeSheet(){$('#layer').innerHTML='';document.body.style.overflow=''}
+const sheetHead=t=>`<div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-[#1A435A]">${t}</h2><button onclick="closeSheet()" class="w-9 h-9 rounded-full bg-white border border-[#e3eef6] flex items-center justify-center text-[#4b6878]">${ic('x',18)}</button></div>`;
+const field=(label,name,val='',type='text',extra='')=>`<label class="block"><span class="lbl">${label}</span><input class="inp" name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+const formData=id=>Object.fromEntries(new FormData(document.getElementById(id)).entries());
+
+/* ================= HOME ================= */
+function periodStats(fromISO){
+  const rx=db.prescriptions.filter(r=>r.date.slice(0,10)>=fromISO);
+  const inc=db.incomes.filter(r=>r.date.slice(0,10)>=fromISO);
+  const paidRx=rx.filter(r=>r.paid);
+  const fee=paidRx.reduce((s,r)=>s+(+r.fee||0),0),med=paidRx.reduce((s,r)=>s+rxMed(r),0),other=inc.reduce((s,r)=>s+(+r.amount||0),0);
+  const cost=paidRx.reduce((s,r)=>s+rxCost(r),0);
+  const unpaid=rx.filter(r=>!r.paid).reduce((s,r)=>s+rxTotal(r),0);
+  return {count:rx.length,fee,med,other,total:fee+med+other,profit:fee+other+med-cost,unpaid,rx};
+}
+function vHome(){
+  const t=periodStats(todayISO());
+  const low=db.medicines.filter(m=>m.stock<=m.minStock);
+  const exp=db.medicines.filter(m=>daysUntil(m.expiry)<=60);
+  const recent=[...db.prescriptions].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const h=new Date().getHours();const greet=h<11?'Chào buổi sáng':h<14?'Chào buổi trưa':h<18?'Chào buổi chiều':'Chào buổi tối';
+  return `
+  <div class="hero px-5 pt-6 pb-8">
+    <div class="flex items-center justify-between">
+      <div><p class="text-sm text-white/75">${greet} 👋</p><h1 class="text-xl font-bold">${esc(db.settings.doctor)}</h1><p class="text-xs text-white/70">${esc(db.settings.clinic)}</p></div>
+      <button onclick="openSettings()" class="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center">${ic('gear',20)}</button>
+    </div>
+    <div class="mt-5 bg-white/12 rounded-2xl p-4 border border-white/15" style="background:rgba(255,255,255,.12)">
+      <p class="text-xs text-white/75">Doanh thu hôm nay (đã thu)</p>
+      <p class="text-3xl font-bold mt-1">${money(t.total)}</p>
+      <div class="flex gap-4 mt-2 text-xs text-white/80"><span>${t.count} đơn</span><span>Khám ${shortMoney(t.fee)}</span><span>Thuốc ${shortMoney(t.med)}</span></div>
+    </div>
+  </div>
+  <div class="px-4 -mt-5 grid grid-cols-3 gap-3">
+    ${[['users',db.patients.length,'Bệnh nhân','patients'],['file',db.prescriptions.length,'Đơn thuốc','rxlist'],['box',db.medicines.length,'Loại thuốc','meds']].map(([i,n,l,g])=>`
+    <button onclick="${g==='rxlist'?'openRxList()':`go('${g}')`}" class="card p-3 text-left"><div class="w-8 h-8 rounded-xl bg-[#D3EBF9] text-[#1A435A] flex items-center justify-center">${ic(i,16)}</div><p class="text-lg font-bold mt-2 text-[#1A435A]">${n}</p><p class="text-[11px] text-[#6b8796]">${l}</p></button>`).join('')}
+  </div>
+  <div class="px-4 mt-4 grid grid-cols-2 gap-3">
+    <button onclick="go('rx')" class="btn btn-p py-3">${ic('plus',18)} Kê đơn mới</button>
+    <button onclick="openPatientForm()" class="btn btn-s py-3">${ic('users',18)} Thêm bệnh nhân</button>
+  </div>
+  ${(low.length||exp.length||t.unpaid)?`<div class="px-4 mt-5"><h3 class="font-bold text-[#1A435A] mb-2">Cần chú ý</h3><div class="space-y-2">
+    ${low.length?`<button onclick="S.medFilter='low';go('meds')" class="card w-full p-3 flex items-center gap-3 text-left"><span class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">${ic('alert',18)}</span><div class="flex-1"><p class="font-semibold text-sm">${low.length} thuốc sắp hết</p><p class="text-xs text-[#6b8796] truncate">${low.map(m=>m.name).join(', ')}</p></div></button>`:''}
+    ${exp.length?`<button onclick="S.medFilter='exp';go('meds')" class="card w-full p-3 flex items-center gap-3 text-left"><span class="w-9 h-9 rounded-xl bg-red-100 text-red-700 flex items-center justify-center">${ic('alert',18)}</span><div class="flex-1"><p class="font-semibold text-sm">${exp.length} thuốc hết hạn trong 60 ngày</p><p class="text-xs text-[#6b8796] truncate">${exp.map(m=>m.name).join(', ')}</p></div></button>`:''}
+    ${t.unpaid?`<button onclick="go('revenue')" class="card w-full p-3 flex items-center gap-3 text-left"><span class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">${ic('cash',18)}</span><div class="flex-1"><p class="font-semibold text-sm">Chưa thu hôm nay: ${money(t.unpaid)}</p><p class="text-xs text-[#6b8796]">Bấm để xem chi tiết</p></div></button>`:''}
+  </div></div>`:''}
+  <div class="px-4 mt-5 mb-4">
+    <div class="flex items-center justify-between mb-2"><h3 class="font-bold text-[#1A435A]">Đơn thuốc gần đây</h3><button onclick="openRxList()" class="text-sm font-semibold text-[#4987A4]">Xem tất cả</button></div>
+    <div class="space-y-2">${recent.map(rxRow).join('')||empty('Chưa có đơn thuốc')}</div>
+  </div>`;
+}
+function rxRow(r){
+  const p=pById(r.patientId);
+  return `<button onclick="openRx('${r.id}')" class="card w-full p-3 flex items-center gap-3 text-left">
+    <span class="w-10 h-10 rounded-2xl bg-[#D3EBF9] text-[#1A435A] font-bold text-sm flex items-center justify-center shrink-0">${p?initials(p.name):'?'}</span>
+    <div class="flex-1 min-w-0"><p class="font-semibold text-sm truncate">${esc(p?p.name:'(đã xoá)')}</p><p class="text-xs text-[#6b8796] truncate">${esc(r.diagnosis||'—')} · ${vnTime(r.date)}</p></div>
+    <div class="text-right shrink-0"><p class="font-bold text-sm text-[#1A435A]">${shortMoney(rxTotal(r))}</p><span class="tag ${r.paid?'bg-emerald-100 text-emerald-700':'bg-amber-100 text-amber-700'}">${r.paid?'Đã thu':'Chưa thu'}</span></div>
+  </button>`;
+}
+const empty=t=>`<div class="text-center text-sm text-[#7b95a3] py-10">${t}</div>`;
+
+/* ================= PATIENTS ================= */
+function vPatients(){
+  const q=norm(S.q);
+  const list=db.patients.filter(p=>!q||norm(p.name+' '+p.phone+' '+p.code).includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+  return header('Bệnh nhân',`${db.patients.length} hồ sơ`,`<button onclick="openPatientForm()" class="btn btn-p !px-3 !py-2 text-sm">${ic('plus',16)} Thêm</button>`)+`
+  <div class="px-4"><div class="relative"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#7b95a3]">${ic('search',18)}</span>
+    <input class="inp !pl-10" placeholder="Tìm tên, SĐT, mã BN..." value="${esc(S.q)}" oninput="S.q=this.value;updList()" id="pq"></div></div>
+  <div class="px-4 mt-3 space-y-2" id="plist">${plist(list)}</div>`;
+}
+function plist(list){
+  return list.map(p=>{const n=db.prescriptions.filter(r=>r.patientId===p.id).length;return `
+  <button onclick="openPatient('${p.id}')" class="card w-full p-3 flex items-center gap-3 text-left">
+    <span class="w-11 h-11 rounded-2xl ${p.gender==='Nữ'?'bg-pink-100 text-pink-700':'bg-[#D3EBF9] text-[#1A435A]'} font-bold flex items-center justify-center shrink-0">${initials(p.name)}</span>
+    <div class="flex-1 min-w-0"><p class="font-semibold truncate">${esc(p.name)}</p><p class="text-xs text-[#6b8796]">${p.code} · ${p.gender||''}${p.dob?' · '+age(p.dob)+' tuổi':''} · ${esc(p.phone||'')}</p>
+    ${p.allergies?`<span class="tag bg-red-100 text-red-700 mt-1 inline-block">Dị ứng: ${esc(p.allergies)}</span>`:''}</div>
+    <span class="text-xs text-[#7b95a3] shrink-0">${n} đơn</span></button>`}).join('')||empty('Không tìm thấy bệnh nhân');
+}
+function updList(){const q=norm(S.q);$('#plist').innerHTML=plist(db.patients.filter(p=>!q||norm(p.name+' '+p.phone+' '+p.code).includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'vi')))}
+function openPatient(id){
+  const p=pById(id);if(!p)return;
+  const rx=db.prescriptions.filter(r=>r.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
+  const spent=rx.reduce((s,r)=>s+rxTotal(r),0);
+  sheet(sheetHead('Hồ sơ bệnh nhân')+`
+  <div class="card p-4 flex items-center gap-3"><span class="w-14 h-14 rounded-2xl bg-[#D3EBF9] text-[#1A435A] text-lg font-bold flex items-center justify-center">${initials(p.name)}</span>
+    <div class="flex-1 min-w-0"><p class="font-bold text-lg leading-tight">${esc(p.name)}</p><p class="text-xs text-[#6b8796]">${p.code} · ${p.gender||''}${p.dob?' · '+vnDate(p.dob)+' ('+age(p.dob)+' tuổi)':''}</p></div>
+    ${p.phone?`<a href="tel:${esc(p.phone)}" class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">${ic('phone',18)}</a>`:''}</div>
+  <div class="card p-4 mt-3 space-y-2 text-sm">
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Điện thoại</span><span class="font-medium text-right">${esc(p.phone||'—')}</span></div>
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Địa chỉ</span><span class="font-medium text-right">${esc(p.address||'—')}</span></div>
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Tiền sử</span><span class="font-medium text-right">${esc(p.history||'—')}</span></div>
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Dị ứng</span><span class="font-semibold text-right ${p.allergies?'text-red-600':''}">${esc(p.allergies||'Không')}</span></div>
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Tổng chi phí</span><span class="font-bold text-[#1A435A]">${money(spent)}</span></div>
+  </div>
+  <div class="grid grid-cols-3 gap-2 mt-3">
+    <button class="btn btn-p text-sm col-span-1" onclick="closeSheet();newDraft('${p.id}');go('rx')">${ic('plus',16)} Kê đơn</button>
+    <button class="btn btn-s text-sm" onclick="openPatientForm('${p.id}')">${ic('edit',16)} Sửa</button>
+    <button class="btn btn-d text-sm" onclick="delPatient('${p.id}')">${ic('trash',16)} Xoá</button>
+  </div>
+  <h3 class="font-bold text-[#1A435A] mt-5 mb-2">Lịch sử khám (${rx.length})</h3>
+  <div class="space-y-2">${rx.map(r=>`<button onclick="openRx('${r.id}')" class="card w-full p-3 text-left"><div class="flex justify-between"><span class="font-semibold text-sm">${esc(r.diagnosis||'—')}</span><span class="font-bold text-sm text-[#1A435A]">${money(rxTotal(r))}</span></div><p class="text-xs text-[#6b8796] mt-1">${r.code} · ${vnTime(r.date)} · ${r.items.length} thuốc</p></button>`).join('')||empty('Chưa có lần khám nào')}</div>`);
+}
+function openPatientForm(id){
+  const p=id?pById(id):{gender:'Nam'};
+  sheet(sheetHead(id?'Sửa bệnh nhân':'Thêm bệnh nhân')+`
+  <form id="pf" class="space-y-3" onsubmit="event.preventDefault();savePatient('${id||''}')">
+    ${field('Họ và tên *','name',p.name,'text','required placeholder="Nguyễn Văn A"')}
+    <div class="grid grid-cols-2 gap-3">${field('Ngày sinh','dob',p.dob,'date')}
+      <label class="block"><span class="lbl">Giới tính</span><select name="gender" class="inp">${['Nam','Nữ','Khác'].map(g=>`<option ${p.gender===g?'selected':''}>${g}</option>`).join('')}</select></label></div>
+    ${field('Số điện thoại','phone',p.phone,'tel','inputmode="tel" placeholder="09xx xxx xxx"')}
+    ${field('Địa chỉ','address',p.address)}
+    ${field('Tiền sử bệnh','history',p.history,'text','placeholder="VD: Tăng huyết áp"')}
+    ${field('Dị ứng thuốc','allergies',p.allergies,'text','placeholder="Để trống nếu không"')}
+    <button class="btn btn-p w-full py-3 mt-2">${ic('check',18)} Lưu</button>
+  </form>`);
+}
+function savePatient(id){
+  const f=formData('pf');if(!f.name.trim())return;
+  if(id){Object.assign(pById(id),f);toast('Đã cập nhật')}
+  else{db.seq.bn++;const p={id:uid(),code:'BN'+String(db.seq.bn).padStart(4,'0'),createdAt:new Date().toISOString(),...f};db.patients.push(p);toast('Đã thêm bệnh nhân');
+    if(S.tab==='rx'&&S.draft){S.draft.patientId=p.id}}
+  save();closeSheet();render();
+}
+function delPatient(id){
+  if(!confirm('Xoá bệnh nhân này? Đơn thuốc cũ vẫn được giữ lại để tính doanh thu.'))return;
+  db.patients=db.patients.filter(p=>p.id!==id);save();closeSheet();render();toast('Đã xoá');
+}
+
+/* ================= PRESCRIPTION (KÊ ĐƠN) ================= */
+function newDraft(pid=''){S.draft={patientId:pid,diagnosis:'',note:'',fee:150000,items:[],paid:true}}
+function vRx(){
+  const d=S.draft;const p=d.patientId&&pById(d.patientId);
+  const med=d.items.reduce((s,i)=>s+i.qty*i.price,0);
+  return header('Kê đơn thuốc','Tạo đơn mới cho bệnh nhân',`<button onclick="openRxList()" class="btn btn-s !px-3 !py-2 text-sm">${ic('file',16)} Đơn đã kê</button>`)+`
+  <div class="px-4 space-y-3">
+    <div class="card p-4">
+      <span class="lbl">Bệnh nhân</span>
+      ${p?`<div class="flex items-center gap-3"><span class="w-11 h-11 rounded-2xl bg-[#D3EBF9] text-[#1A435A] font-bold flex items-center justify-center">${initials(p.name)}</span>
+        <div class="flex-1 min-w-0"><p class="font-semibold truncate">${esc(p.name)}</p><p class="text-xs text-[#6b8796]">${p.code}${p.dob?' · '+age(p.dob)+' tuổi':''} · ${p.gender||''}</p></div>
+        <button onclick="pickPatient()" class="text-sm font-semibold text-[#4987A4]">Đổi</button></div>
+        ${p.allergies?`<div class="mt-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm p-2 flex gap-2">${ic('alert',18)}<span><b>Dị ứng:</b> ${esc(p.allergies)}</span></div>`:''}
+        ${p.history?`<p class="text-xs text-[#6b8796] mt-2">Tiền sử: ${esc(p.history)}</p>`:''}`
+      :`<button onclick="pickPatient()" class="w-full border-2 border-dashed border-[#bcd6e6] rounded-xl py-4 text-[#4987A4] font-semibold flex items-center justify-center gap-2">${ic('search',18)} Chọn bệnh nhân</button>`}
+    </div>
+    <div class="card p-4 space-y-3">
+      <label class="block"><span class="lbl">Chẩn đoán</span><input class="inp" value="${esc(d.diagnosis)}" oninput="S.draft.diagnosis=this.value" placeholder="VD: Viêm họng cấp"></label>
+    </div>
+    <div class="card p-4">
+      <div class="flex items-center justify-between mb-2"><span class="font-bold text-[#1A435A]">Thuốc (${d.items.length})</span><button onclick="pickMed()" class="btn btn-s !py-1.5 !px-3 text-sm">${ic('plus',16)} Thêm thuốc</button></div>
+      <div class="space-y-2">${d.items.map((i,k)=>`
+        <div class="rounded-xl bg-[#F6FBFF] border border-[#e3eef6] p-3">
+          <div class="flex justify-between gap-2"><p class="font-semibold text-sm">${k+1}. ${esc(i.name)}</p><button onclick="S.draft.items.splice(${k},1);render()" class="text-red-500 shrink-0">${ic('trash',16)}</button></div>
+          <p class="text-xs text-[#4b6878] mt-1">${usage(i)} · ${i.days} ngày${i.note?' · '+esc(i.note):''}</p>
+          <div class="flex justify-between items-center mt-1"><span class="text-xs text-[#6b8796]">SL: <b>${i.qty} ${i.unit}</b> × ${money(i.price)}</span>
+          <button onclick="pickMed(${k})" class="text-xs font-semibold text-[#4987A4]">Sửa</button><span class="font-bold text-sm text-[#1A435A]">${money(i.qty*i.price)}</span></div>
+        </div>`).join('')||`<p class="text-sm text-[#7b95a3] text-center py-4">Chưa có thuốc nào</p>`}</div>
+    </div>
+    <div class="card p-4 space-y-3">
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block"><span class="lbl">Tiền khám (đ)</span><input class="inp" type="number" inputmode="numeric" value="${d.fee}" oninput="S.draft.fee=+this.value||0;updTotal()"></label>
+        <label class="block"><span class="lbl">Thanh toán</span><select class="inp" onchange="S.draft.paid=this.value==='1'"><option value="1" ${d.paid?'selected':''}>Đã thu</option><option value="0" ${!d.paid?'selected':''}>Chưa thu</option></select></label>
+      </div>
+      <label class="block"><span class="lbl">Lời dặn</span><textarea class="inp" rows="2" oninput="S.draft.note=this.value" placeholder="VD: Tái khám sau 7 ngày">${esc(d.note)}</textarea></label>
+    </div>
+    <div class="card p-4 text-sm space-y-1">
+      <div class="flex justify-between"><span class="text-[#6b8796]">Tiền thuốc</span><span>${money(med)}</span></div>
+      <div class="flex justify-between"><span class="text-[#6b8796]">Tiền khám</span><span id="tfee">${money(d.fee)}</span></div>
+      <div class="flex justify-between text-base pt-2 border-t border-[#e3eef6]"><span class="font-bold">Tổng cộng</span><span class="font-bold text-[#1A435A] text-lg" id="ttot">${money(med+d.fee)}</span></div>
+    </div>
+    <div class="grid grid-cols-3 gap-2 pb-4">
+      <button onclick="if(confirm('Xoá nội dung đơn đang kê?')){newDraft();render()}" class="btn btn-s">Làm lại</button>
+      <button onclick="saveRx()" class="btn btn-p col-span-2 py-3">${ic('check',18)} Lưu đơn thuốc</button>
+    </div>
+  </div>`;
+}
+function updTotal(){const d=S.draft;const med=d.items.reduce((s,i)=>s+i.qty*i.price,0);$('#tfee').textContent=money(d.fee);$('#ttot').textContent=money(med+d.fee)}
+function pickPatient(){
+  sheet(sheetHead('Chọn bệnh nhân')+`
+  <div class="flex gap-2"><input class="inp" placeholder="Tìm tên, SĐT..." oninput="filterPick(this.value)" autofocus>
+  <button onclick="openPatientForm()" class="btn btn-p !px-3 shrink-0">${ic('plus',18)}</button></div>
+  <div id="pick" class="mt-3 space-y-2">${pickList('')}</div>`);
+}
+function pickList(q){q=norm(q);return db.patients.filter(p=>!q||norm(p.name+p.phone+p.code).includes(q)).map(p=>`
+  <button onclick="S.draft.patientId='${p.id}';closeSheet();render()" class="card w-full p-3 flex items-center gap-3 text-left"><span class="w-9 h-9 rounded-xl bg-[#D3EBF9] text-[#1A435A] text-sm font-bold flex items-center justify-center">${initials(p.name)}</span><div class="min-w-0"><p class="font-semibold text-sm truncate">${esc(p.name)}</p><p class="text-xs text-[#6b8796]">${p.code} · ${esc(p.phone||'')}</p></div></button>`).join('')||empty('Không tìm thấy')}
+function filterPick(q){$('#pick').innerHTML=pickList(q)}
+function pickMed(editIdx){
+  if(editIdx!==undefined){return medDose(S.draft.items[editIdx].medId,editIdx)}
+  sheet(sheetHead('Chọn thuốc')+`<input class="inp" placeholder="Tìm tên thuốc..." oninput="$('#mpick').innerHTML=mPickList(this.value)" autofocus><div id="mpick" class="mt-3 space-y-2">${mPickList('')}</div>`);
+}
+function mPickList(q){q=norm(q);return db.medicines.filter(m=>!q||norm(m.name+m.code).includes(q)).map(m=>`
+  <button ${m.stock<=0?'disabled':''} onclick="medDose('${m.id}')" class="card w-full p-3 flex items-center justify-between gap-2 text-left ${m.stock<=0?'opacity-50':''}">
+    <div class="min-w-0"><p class="font-semibold text-sm truncate">${esc(m.name)} ${esc(m.strength)}</p><p class="text-xs text-[#6b8796]">${esc(m.form)} · ${money(m.price)}/${m.unit}</p></div>
+    <span class="tag ${m.stock<=m.minStock?'bg-amber-100 text-amber-700':'bg-emerald-100 text-emerald-700'} shrink-0">Còn ${m.stock}</span></button>`).join('')||empty('Không có thuốc')}
+function medDose(mid,editIdx){
+  const m=mById(mid);if(!m)return toast('Thuốc không còn trong tủ');
+  const i=editIdx!==undefined?S.draft.items[editIdx]:{sang:1,trua:0,chieu:1,toi:0,days:5,note:'Uống sau ăn'};
+  const num=(k,l)=>`<label class="block text-center"><span class="lbl">${l}</span><input class="inp text-center !px-1" type="number" step="0.5" min="0" inputmode="decimal" name="${k}" value="${i[k]}" oninput="calcQty()"></label>`;
+  sheet(sheetHead(esc(m.name)+' '+esc(m.strength))+`
+  <p class="text-xs text-[#6b8796] -mt-2 mb-3">${esc(m.form)} · ${money(m.price)}/${m.unit} · Tồn kho: <b>${m.stock}</b></p>
+  <form id="df" class="space-y-3" onsubmit="event.preventDefault();addItem('${mid}',${editIdx===undefined?'null':editIdx})">
+    <div><span class="lbl">Liều dùng mỗi buổi (${m.unit})</span><div class="grid grid-cols-4 gap-2">${num('sang','Sáng')}${num('trua','Trưa')}${num('chieu','Chiều')}${num('toi','Tối')}</div></div>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="block"><span class="lbl">Số ngày</span><input class="inp" type="number" min="1" name="days" value="${i.days}" oninput="calcQty()"></label>
+      <label class="block"><span class="lbl">Tổng số lượng</span><input class="inp font-bold" type="number" min="1" step="0.5" name="qty" id="dqty" value="${i.qty||''}"></label>
+    </div>
+    <div><span class="lbl">Cách dùng</span><input class="inp" name="note" value="${esc(i.note)}" list="notes">
+      <datalist id="notes"><option>Uống sau ăn</option><option>Uống trước ăn 30 phút</option><option>Uống khi sốt trên 38,5°C</option><option>Nhai trước khi nuốt</option><option>Pha với nước</option><option>Nhỏ mắt/mũi</option><option>Bôi ngoài da</option></datalist></div>
+    <p id="dwarn" class="text-sm text-red-600 hidden"></p>
+    <button class="btn btn-p w-full py-3">${ic('check',18)} ${editIdx!==undefined?'Cập nhật':'Thêm vào đơn'}</button>
+  </form>`);
+  if(!i.qty)calcQty();
+}
+function calcQty(){const f=formData('df');const per=['sang','trua','chieu','toi'].reduce((s,k)=>s+(+f[k]||0),0);const q=Math.ceil(per*(+f.days||0));if(q)$('#dqty').value=q}
+function addItem(mid,editIdx){
+  const m=mById(mid),f=formData('df');const qty=+f.qty||0;
+  if(qty<=0){$('#dwarn').textContent='Số lượng phải lớn hơn 0';$('#dwarn').classList.remove('hidden');return}
+  const used=S.draft.items.reduce((s,x,k)=>s+(x.medId===mid&&k!==editIdx?x.qty:0),0);
+  if(qty+used>m.stock){$('#dwarn').textContent=`Không đủ thuốc trong tủ (còn ${m.stock-used} ${m.unit})`;$('#dwarn').classList.remove('hidden');return}
+  const it={medId:mid,name:m.name+' '+m.strength,unit:m.unit,price:m.price,cost:m.cost,sang:+f.sang||0,trua:+f.trua||0,chieu:+f.chieu||0,toi:+f.toi||0,days:+f.days||1,qty,note:f.note};
+  if(editIdx!==null)S.draft.items[editIdx]=it;else S.draft.items.push(it);
+  closeSheet();render();
+}
+function saveRx(){
+  const d=S.draft;
+  if(!d.patientId)return toast('Vui lòng chọn bệnh nhân');
+  if(!d.items.length&&!d.fee)return toast('Đơn chưa có thuốc');
+  for(const i of d.items){const m=mById(i.medId);if(!m||m.stock<i.qty)return toast(`Không đủ tồn kho: ${i.name}`)}
+  d.items.forEach(i=>{mById(i.medId).stock-=i.qty});
+  db.seq.dt++;
+  const r={id:uid(),code:'DT'+String(db.seq.dt).padStart(4,'0'),date:new Date().toISOString(),...JSON.parse(JSON.stringify(d))};
+  db.prescriptions.push(r);save();newDraft();render();toast('Đã lưu đơn & trừ kho');openRx(r.id);
+}
+function openRxList(){
+  sheet(sheetHead('Đơn thuốc đã kê')+`<input class="inp" placeholder="Tìm tên BN, mã đơn, chẩn đoán..." oninput="$('#rxl').innerHTML=rxListHtml(this.value)"><div id="rxl" class="mt-3 space-y-2">${rxListHtml('')}</div>`);
+}
+function rxListHtml(q){q=norm(q);return [...db.prescriptions].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const p=pById(r.patientId);return !q||norm((p?p.name:'')+r.code+r.diagnosis).includes(q)}).map(rxRow).join('')||empty('Không có đơn')}
+function openRx(id){
+  const r=db.prescriptions.find(x=>x.id===id);if(!r)return;const p=pById(r.patientId);
+  sheet(sheetHead('Đơn thuốc '+r.code)+`
+  <div class="card p-4 text-sm space-y-1">
+    <div class="flex justify-between"><span class="text-[#6b8796]">Bệnh nhân</span><b>${esc(p?p.name:'(đã xoá)')}</b></div>
+    ${p?`<div class="flex justify-between"><span class="text-[#6b8796]">Tuổi / Giới</span><span>${p.dob?age(p.dob)+' tuổi':'—'} / ${p.gender||''}</span></div>`:''}
+    <div class="flex justify-between"><span class="text-[#6b8796]">Ngày kê</span><span>${vnTime(r.date)}</span></div>
+    <div class="flex justify-between gap-3"><span class="text-[#6b8796]">Chẩn đoán</span><span class="font-semibold text-right">${esc(r.diagnosis||'—')}</span></div>
+  </div>
+  <div class="card p-4 mt-3 space-y-3">${r.items.map((i,k)=>`<div class="${k?'pt-3 border-t border-[#e3eef6]':''}"><div class="flex justify-between gap-2"><p class="font-semibold text-sm">${k+1}. ${esc(i.name)}</p><span class="text-sm font-bold shrink-0">${i.qty} ${i.unit}</span></div><p class="text-xs text-[#4b6878]">${usage(i)} · ${i.days} ngày${i.note?' · '+esc(i.note):''}</p></div>`).join('')||'<p class="text-sm text-[#7b95a3]">Không kê thuốc</p>'}
+    ${r.note?`<p class="text-sm pt-3 border-t border-[#e3eef6]"><b>Lời dặn:</b> ${esc(r.note)}</p>`:''}</div>
+  <div class="card p-4 mt-3 text-sm space-y-1">
+    <div class="flex justify-between"><span class="text-[#6b8796]">Tiền thuốc</span><span>${money(rxMed(r))}</span></div>
+    <div class="flex justify-between"><span class="text-[#6b8796]">Tiền khám</span><span>${money(r.fee)}</span></div>
+    <div class="flex justify-between pt-2 border-t border-[#e3eef6]"><b>Tổng cộng</b><b class="text-[#1A435A] text-base">${money(rxTotal(r))}</b></div>
+  </div>
+  <div class="grid grid-cols-2 gap-2 mt-3">
+    <button onclick="togglePaid('${r.id}')" class="btn ${r.paid?'btn-s':'btn-p'}">${ic('cash',18)} ${r.paid?'Đánh dấu chưa thu':'Xác nhận đã thu'}</button>
+    <button onclick="printRx('${r.id}')" class="btn btn-s">${ic('print',18)} In đơn</button>
+    <button onclick="cloneRx('${r.id}')" class="btn btn-s">${ic('file',18)} Kê lại đơn này</button>
+    <button onclick="delRx('${r.id}')" class="btn btn-d">${ic('trash',18)} Huỷ đơn</button>
+  </div>`);
+}
+function togglePaid(id){const r=db.prescriptions.find(x=>x.id===id);r.paid=!r.paid;save();render();openRx(id);toast(r.paid?'Đã thu tiền':'Đã chuyển sang chưa thu')}
+function cloneRx(id){const r=db.prescriptions.find(x=>x.id===id);S.draft={patientId:r.patientId,diagnosis:r.diagnosis,note:r.note,fee:r.fee,paid:true,items:r.items.filter(i=>mById(i.medId)).map(i=>({...i,price:mById(i.medId).price,cost:mById(i.medId).cost}))};closeSheet();go('rx')}
+function delRx(id){
+  if(!confirm('Huỷ đơn này? Thuốc sẽ được hoàn lại vào tủ.'))return;
+  const r=db.prescriptions.find(x=>x.id===id);r.items.forEach(i=>{const m=mById(i.medId);if(m)m.stock+=i.qty});
+  db.prescriptions=db.prescriptions.filter(x=>x.id!==id);save();closeSheet();render();toast('Đã huỷ đơn, hoàn kho');
+}
+function printRx(id){
+  const r=db.prescriptions.find(x=>x.id===id);const p=pById(r.patientId)||{};const s=db.settings;
+  $('#print').innerHTML=`<div style="font-family:Times New Roman,serif;font-size:15px;max-width:700px;margin:auto">
+    <div style="display:flex;justify-content:space-between"><div><b style="font-size:17px">${esc(s.clinic)}</b><br>${esc(s.address)}<br>ĐT: ${esc(s.phone)}</div><div style="text-align:right">Mã đơn: <b>${r.code}</b></div></div>
+    <h2 style="text-align:center;font-size:24px;margin:18px 0 10px">ĐƠN THUỐC</h2>
+    <p>Họ tên: <b>${esc(p.name||'')}</b> &nbsp; Tuổi: ${p.dob?age(p.dob):''} &nbsp; Giới: ${p.gender||''}</p>
+    <p>Địa chỉ: ${esc(p.address||'')} &nbsp; ĐT: ${esc(p.phone||'')}</p>
+    <p>Chẩn đoán: <b>${esc(r.diagnosis||'')}</b></p>
+    <ol style="margin-top:12px">${r.items.map(i=>`<li style="margin-bottom:8px"><b>${esc(i.name)}</b> <span style="float:right">SL: <b>${i.qty} ${i.unit}</b></span><br><i>${usage(i)} – ${i.days} ngày. ${esc(i.note||'')}</i></li>`).join('')}</ol>
+    ${r.note?`<p><b>Lời dặn:</b> ${esc(r.note)}</p>`:''}
+    <div style="display:flex;justify-content:flex-end;margin-top:30px;text-align:center"><div>Ngày ${new Date(r.date).getDate()} tháng ${new Date(r.date).getMonth()+1} năm ${new Date(r.date).getFullYear()}<br><b>Bác sĩ khám bệnh</b><br><br><br><br>${esc(s.doctor)}</div></div></div>`;
+  setTimeout(()=>window.print(),50);
+}
+
+/* ================= MEDICINE CABINET ================= */
+function vMeds(){
+  const f=S.medFilter,q=norm(S.q2||'');
+  let list=db.medicines.filter(m=>!q||norm(m.name+m.code).includes(q));
+  if(f==='low')list=list.filter(m=>m.stock<=m.minStock);
+  if(f==='exp')list=list.filter(m=>daysUntil(m.expiry)<=60);
+  list.sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+  const value=db.medicines.reduce((s,m)=>s+m.stock*m.cost,0);
+  const nLow=db.medicines.filter(m=>m.stock<=m.minStock).length,nExp=db.medicines.filter(m=>daysUntil(m.expiry)<=60).length;
+  return header('Tủ thuốc',`Giá trị tồn kho: ${money(value)}`,`<button onclick="openMedForm()" class="btn btn-p !px-3 !py-2 text-sm">${ic('plus',16)} Thêm</button>`)+`
+  <div class="px-4"><div class="relative"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#7b95a3]">${ic('search',18)}</span>
+    <input class="inp !pl-10" placeholder="Tìm thuốc..." value="${esc(S.q2||'')}" oninput="S.q2=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{render();const e=document.querySelector('#mq');e.focus();e.setSelectionRange(e.value.length,e.value.length)},250)" id="mq"></div></div>
+  <div class="px-4 mt-3 flex gap-2 overflow-x-auto noscroll">
+    ${[['all','Tất cả ('+db.medicines.length+')'],['low','Sắp hết ('+nLow+')'],['exp','Sắp hết hạn ('+nExp+')']].map(([k,l])=>`<button class="chip ${f===k?'on':''}" onclick="S.medFilter='${k}';render()">${l}</button>`).join('')}
+  </div>
+  <div class="px-4 mt-3 space-y-2">${list.map(m=>{
+    const pct=Math.min(100,Math.round(m.stock/Math.max(m.minStock*3,1)*100));const dl=daysUntil(m.expiry);const low=m.stock<=m.minStock;
+    return `<div class="card p-3">
+      <div class="flex items-start gap-3" onclick="openMedForm('${m.id}')">
+        <span class="w-10 h-10 rounded-xl bg-[#D3EBF9] text-[#1A435A] flex items-center justify-center shrink-0">${ic('pill',18)}</span>
+        <div class="flex-1 min-w-0"><p class="font-semibold truncate">${esc(m.name)} <span class="text-[#6b8796] font-normal text-sm">${esc(m.strength)}</span></p>
+          <p class="text-xs text-[#6b8796]">${m.code} · ${esc(m.form)} · ${money(m.price)}/${m.unit}</p>
+          <div class="flex gap-1 mt-1 flex-wrap">${low?'<span class="tag bg-amber-100 text-amber-700">Sắp hết</span>':''}${dl<0?'<span class="tag bg-red-100 text-red-700">Đã hết hạn</span>':dl<=60?`<span class="tag bg-red-100 text-red-700">HSD còn ${dl} ngày</span>`:`<span class="tag bg-slate-100 text-slate-600">HSD ${vnDate(m.expiry)}</span>`}</div></div>
+        <div class="text-right shrink-0"><p class="text-xl font-bold ${low?'text-amber-600':'text-[#1A435A]'}">${m.stock}</p><p class="text-[11px] text-[#6b8796]">${m.unit}</p></div>
+      </div>
+      <div class="flex items-center gap-3 mt-2"><div class="flex-1 h-1.5 rounded-full bg-[#e8f1f7] overflow-hidden"><div class="h-full rounded-full ${low?'bg-amber-500':'bg-[#4987A4]'}" style="width:${pct}%"></div></div>
+      <button onclick="openStockIn('${m.id}')" class="text-xs font-semibold text-[#4987A4] shrink-0">+ Nhập kho</button></div>
+    </div>`}).join('')||empty('Không có thuốc phù hợp')}</div>`;
+}
+function openMedForm(id){
+  const m=id?mById(id):{unit:'viên',form:'Viên nén',minStock:20,stock:0};
+  sheet(sheetHead(id?'Sửa thông tin thuốc':'Thêm thuốc mới')+`
+  <form id="mf" class="space-y-3" onsubmit="event.preventDefault();saveMed('${id||''}')">
+    ${field('Tên thuốc *','name',m.name,'text','required placeholder="VD: Paracetamol"')}
+    <div class="grid grid-cols-2 gap-3">${field('Hàm lượng','strength',m.strength,'text','placeholder="500mg"')}${field('Dạng bào chế','form',m.form)}</div>
+    <div class="grid grid-cols-2 gap-3">${field('Đơn vị *','unit',m.unit,'text','required placeholder="viên, gói, chai"')}${field('Hạn sử dụng','expiry',m.expiry,'date')}</div>
+    <div class="grid grid-cols-2 gap-3">${field('Giá nhập (đ)','cost',m.cost,'number','inputmode="numeric" min="0"')}${field('Giá bán (đ) *','price',m.price,'number','inputmode="numeric" min="0" required')}</div>
+    <div class="grid grid-cols-2 gap-3">${field('Tồn kho','stock',m.stock,'number','inputmode="numeric" min="0"')}${field('Mức cảnh báo','minStock',m.minStock,'number','inputmode="numeric" min="0"')}</div>
+    <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu</button>
+    ${id?`<button type="button" onclick="delMed('${id}')" class="btn btn-d w-full">${ic('trash',18)} Xoá thuốc</button>`:''}
+  </form>`);
+}
+function saveMed(id){
+  const f=formData('mf');['cost','price','stock','minStock'].forEach(k=>f[k]=+f[k]||0);
+  if(id){Object.assign(mById(id),f);toast('Đã cập nhật')}
+  else{db.seq.t++;db.medicines.push({id:uid(),code:'T'+String(db.seq.t).padStart(3,'0'),...f});toast('Đã thêm thuốc')}
+  save();closeSheet();render();
+}
+function delMed(id){if(!confirm('Xoá thuốc khỏi tủ?'))return;db.medicines=db.medicines.filter(m=>m.id!==id);save();closeSheet();render();toast('Đã xoá')}
+function openStockIn(id){
+  const m=mById(id);
+  sheet(sheetHead('Nhập kho: '+esc(m.name))+`
+  <form id="sf" class="space-y-3" onsubmit="event.preventDefault();stockIn('${id}')">
+    <p class="text-sm text-[#6b8796]">Tồn hiện tại: <b>${m.stock} ${m.unit}</b></p>
+    ${field('Số lượng nhập ('+m.unit+')','qty','','number','required min="1" inputmode="numeric" autofocus')}
+    <div class="grid grid-cols-2 gap-3">${field('Giá nhập mới (đ)','cost',m.cost,'number','inputmode="numeric"')}${field('Hạn sử dụng lô mới','expiry',m.expiry,'date')}</div>
+    <button class="btn btn-p w-full py-3">${ic('box',18)} Nhập kho</button>
+  </form>`);
+}
+function stockIn(id){const m=mById(id),f=formData('sf');const q=+f.qty||0;if(q<=0)return;m.stock+=q;if(f.cost)m.cost=+f.cost;if(f.expiry)m.expiry=f.expiry;save();closeSheet();render();toast(`Đã nhập ${q} ${m.unit}`)}
+
+/* ================= REVENUE ================= */
+function vRevenue(){
+  const r=S.revRange;const now=new Date();let from;
+  if(r==='today')from=todayISO();
+  else if(r==='month')from=dayISO(new Date(now.getFullYear(),now.getMonth(),1));
+  else{const d=new Date();d.setDate(d.getDate()-(+r-1));from=dayISO(d)}
+  const st=periodStats(from);
+  // chart last 7 / 14 days
+  const nDays=r==='30'||r==='month'?14:7;const bars=[];
+  for(let k=nDays-1;k>=0;k--){const d=new Date();d.setDate(d.getDate()-k);const iso=dayISO(d);
+    const v=db.prescriptions.filter(x=>x.paid&&x.date.slice(0,10)===iso).reduce((s,x)=>s+rxTotal(x),0)+db.incomes.filter(x=>x.date.slice(0,10)===iso).reduce((s,x)=>s+(+x.amount||0),0);
+    bars.push({iso,v,l:k===0?'Nay':pad(d.getDate())})}
+  const mx=Math.max(...bars.map(b=>b.v),1);
+  const tx=[...st.rx.map(x=>({date:x.date,title:(pById(x.patientId)||{}).name||'(đã xoá)',sub:`${x.code} · ${x.diagnosis||''}`,amt:rxTotal(x),paid:x.paid,id:x.id})),
+    ...db.incomes.filter(x=>x.date.slice(0,10)>=from).map(x=>({date:x.date,title:x.note||'Khoản thu khác',sub:'Thu khác',amt:+x.amount,paid:true,inc:x.id}))].sort((a,b)=>b.date.localeCompare(a.date));
+  // top meds
+  const tm={};st.rx.forEach(x=>x.items.forEach(i=>{tm[i.name]=(tm[i.name]||0)+i.qty*i.price}));
+  const top=Object.entries(tm).sort((a,b)=>b[1]-a[1]).slice(0,5);const tmx=top.length?top[0][1]:1;
+  return header('Doanh thu','Thống kê thu nhập phòng khám',`<button onclick="openIncome()" class="btn btn-s !px-3 !py-2 text-sm">${ic('plus',16)} Thu khác</button>`)+`
+  <div class="px-4 flex gap-2 overflow-x-auto noscroll">${[['today','Hôm nay'],['7','7 ngày'],['30','30 ngày'],['month','Tháng này']].map(([k,l])=>`<button class="chip ${r===k?'on':''}" onclick="S.revRange='${k}';render()">${l}</button>`).join('')}</div>
+  <div class="px-4 mt-3"><div class="hero !rounded-3xl p-5">
+    <p class="text-xs text-white/75">Tổng đã thu</p><p class="text-3xl font-bold mt-1">${money(st.total)}</p>
+    <div class="grid grid-cols-2 gap-3 mt-4 text-sm">
+      <div><p class="text-white/70 text-xs">Lợi nhuận ước tính</p><p class="font-bold">${money(st.profit)}</p></div>
+      <div><p class="text-white/70 text-xs">Chưa thu</p><p class="font-bold text-amber-200">${money(st.unpaid)}</p></div>
+    </div></div></div>
+  <div class="px-4 mt-3 grid grid-cols-3 gap-2">
+    ${[['Tiền khám',st.fee],['Tiền thuốc',st.med],['Thu khác',st.other]].map(([l,v])=>`<div class="card p-3"><p class="text-[11px] text-[#6b8796]">${l}</p><p class="font-bold text-[#1A435A] text-sm mt-1">${shortMoney(v)}</p></div>`).join('')}
+  </div>
+  <div class="px-4 mt-3"><div class="card p-4">
+    <div class="flex justify-between items-center mb-3"><p class="font-bold text-[#1A435A]">${nDays} ngày gần nhất</p><p class="text-xs text-[#6b8796]">${st.count} đơn trong kỳ</p></div>
+    <div class="flex items-end gap-1.5 h-36">${bars.map(b=>`<div class="flex-1 flex flex-col items-center justify-end h-full gap-1">
+      <span class="text-[10px] text-[#6b8796]">${b.v?shortMoney(b.v):''}</span>
+      <div class="w-full rounded-t-lg ${b.l==='Nay'?'bg-[#1A435A]':'bg-[#4987A4]/70'}" style="height:${Math.max(b.v/mx*100,2)}%"></div>
+      <span class="text-[10px] ${b.l==='Nay'?'font-bold text-[#1A435A]':'text-[#6b8796]'}">${b.l}</span></div>`).join('')}</div>
+  </div></div>
+  ${top.length?`<div class="px-4 mt-3"><div class="card p-4"><p class="font-bold text-[#1A435A] mb-3">Thuốc bán chạy</p><div class="space-y-2">${top.map(([n,v])=>`
+    <div><div class="flex justify-between text-sm"><span class="truncate pr-2">${esc(n)}</span><span class="font-semibold shrink-0">${money(v)}</span></div><div class="h-1.5 bg-[#e8f1f7] rounded-full mt-1"><div class="h-full bg-[#4987A4] rounded-full" style="width:${v/tmx*100}%"></div></div></div>`).join('')}</div></div></div>`:''}
+  <div class="px-4 mt-4 mb-4"><p class="font-bold text-[#1A435A] mb-2">Giao dịch (${tx.length})</p><div class="space-y-2">
+    ${tx.map(t=>`<button onclick="${t.id?`openRx('${t.id}')`:`delIncome('${t.inc}')`}" class="card w-full p-3 flex items-center gap-3 text-left">
+      <span class="w-9 h-9 rounded-xl ${t.paid?'bg-emerald-100 text-emerald-700':'bg-amber-100 text-amber-700'} flex items-center justify-center shrink-0">${ic(t.id?'file':'cash',16)}</span>
+      <div class="flex-1 min-w-0"><p class="font-semibold text-sm truncate">${esc(t.title)}</p><p class="text-xs text-[#6b8796] truncate">${esc(t.sub)} · ${vnTime(t.date)}</p></div>
+      <div class="text-right shrink-0"><p class="font-bold text-sm ${t.paid?'text-emerald-700':'text-amber-600'}">+${shortMoney(t.amt)}</p>${t.paid?'':'<p class="text-[10px] text-amber-600">chưa thu</p>'}</div></button>`).join('')||empty('Chưa có giao dịch trong kỳ')}
+  </div></div>`;
+}
+function openIncome(){
+  sheet(sheetHead('Thêm khoản thu khác')+`
+  <form id="if" class="space-y-3" onsubmit="event.preventDefault();saveIncome()">
+    ${field('Nội dung','note','','text','required placeholder="VD: Tiêm, truyền dịch, xét nghiệm..."')}
+    ${field('Số tiền (đ)','amount','','number','required min="1" inputmode="numeric"')}
+    ${field('Ngày','date',todayISO(),'date')}
+    <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu</button></form>`);
+}
+function saveIncome(){const f=formData('if');const d=new Date(f.date+'T'+new Date().toTimeString().slice(0,8));db.incomes.push({id:uid(),note:f.note,amount:+f.amount,date:d.toISOString()});save();closeSheet();render();toast('Đã thêm khoản thu')}
+function delIncome(id){if(confirm('Xoá khoản thu này?')){db.incomes=db.incomes.filter(x=>x.id!==id);save();render()}}
+
+/* ================= SETTINGS ================= */
+function openSettings(){
+  const s=db.settings;
+  sheet(sheetHead('Cài đặt phòng khám')+`
+  <form id="stf" class="space-y-3" onsubmit="event.preventDefault();Object.assign(db.settings,formData('stf'));save();closeSheet();render();toast('Đã lưu')">
+    ${field('Tên phòng khám','clinic',s.clinic)}${field('Bác sĩ','doctor',s.doctor)}${field('Địa chỉ (in trên đơn)','address',s.address)}${field('Điện thoại','phone',s.phone,'tel')}
+    <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu cài đặt</button></form>
+  <div class="card p-4 mt-4 space-y-2">
+    <p class="font-bold text-[#1A435A]">Dữ liệu</p>
+    <p class="text-xs text-[#6b8796]">Dữ liệu được lưu ngay trên trình duyệt của máy này. Hãy sao lưu định kỳ.</p>
+    <button onclick="exportData()" class="btn btn-s w-full">Sao lưu (tải file .json)</button>
+    <label class="btn btn-s w-full cursor-pointer">Khôi phục từ file<input type="file" accept=".json" class="hidden" onchange="importData(this.files[0])"></label>
+    <button onclick="if(confirm('Xoá toàn bộ dữ liệu và nạp lại dữ liệu mẫu?')){db=seed();save();closeSheet();S.draft=null;go('home')}" class="btn btn-d w-full">Nạp lại dữ liệu mẫu</button>
+    <button onclick="if(confirm('Xoá TOÀN BỘ dữ liệu, bắt đầu trống?')){db={settings:db.settings,patients:[],medicines:[],prescriptions:[],incomes:[],seq:{bn:0,dt:0,t:0}};save();closeSheet();S.draft=null;go('home')}" class="btn btn-d w-full">Xoá hết, bắt đầu trống</button>
+  </div>`);
+}
+function exportData(){const b=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`nmhcare-backup-${todayISO()}.json`;a.click()}
+function importData(f){if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.patients)throw 0;db=d;save();closeSheet();S.draft=null;go('home');toast('Đã khôi phục')}catch(e){toast('File không hợp lệ')}};rd.readAsText(f)}
+
+/* ================= Boot ================= */
+load();save();render();
+</script>
+</body>
+</html>
