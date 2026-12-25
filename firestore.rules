@@ -1,0 +1,221 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection patients/{patientId}: code (string <= 32, required), name (string <= 150, required), dob (string <= 32, optional), gender (string <= 20, optional), phone (string <= 32, optional), address (string <= 300, optional), history (string <= 1000, optional), allergies (string <= 500, optional), createdAt (string <= 64, required, immutable), createdBy (string <= 128, required, immutable)
+// - Collection medicines/{medicineId}: code (string <= 32, required), name (string <= 150, required), strength (string <= 64, optional), form (string <= 64, optional), unit (string <= 32, required), price (number >= 0, required), cost (number >= 0, required), stock (number >= 0, required), minStock (number >= 0, required), expiry (string <= 32, optional), createdAt (string <= 64, required, immutable), createdBy (string <= 128, required, immutable)
+// - Collection prescriptions/{prescriptionId}: code (string <= 32, required), patientId (string <= 128, required), date (string <= 64, required, immutable), diagnosis (string <= 500, optional), note (string <= 1000, optional), items (list <= 50, required), fee (number >= 0, required), paid (bool, required), createdBy (string <= 128, required, immutable)
+// - Collection incomes/{incomeId}: note (string <= 300, required), amount (number >= 0, required), date (string <= 64, required), createdBy (string <= 128, required, immutable)
+// - Collection settings/{settingId} (only settingId == 'clinic'): clinic (string <= 150, required), doctor (string <= 150, required), address (string <= 300, optional), phone (string <= 32, optional), seq (map <= 5 keys, optional), updatedAt (string <= 64, optional)
+// - Collection clinic_members/{memberEmail}: email (string <= 320, required, matches doc ID), name (string <= 150, optional), role (string in ['staff'], required), addedAt (string <= 64, required, immutable), addedBy (string <= 128, required, immutable)
+//
+// Access Matrix:
+// - patients: get/list/create/update/delete: authorized clinic staff (admin or verified email in clinic_members)
+// - medicines: get/list/create/update/delete: authorized clinic staff
+// - prescriptions: get/list/create/update/delete: authorized clinic staff
+// - incomes: get/list/create/update/delete: authorized clinic staff
+// - settings/clinic: get: authorized clinic staff; create/update: admin only (or staff updating only seq/updatedAt); delete: denied
+// - clinic_members/{memberEmail}: get: admin or self (verified email == memberEmail); list/create/update/delete: admin only
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isAuthenticated()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail()
+        && request.auth.token.email == 'huynhnghia010700@gmail.com';
+    }
+
+    function isAuthorizedStaff() {
+      return isAdmin()
+        || (isVerifiedEmail()
+          && exists(/databases/$(database)/documents/clinic_members/$(request.auth.token.email)));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 320
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isReqString(data, field, maxLen) {
+      return (field in data) && data[field] is string && data[field].size() > 0 && data[field].size() <= maxLen;
+    }
+
+    function isNonNegNumber(data, field) {
+      return (field in data) && data[field] is number && data[field] >= 0 && data[field] <= 100000000000;
+    }
+
+    function isValidPatient(data) {
+      return hasRequiredFields(['code', 'name', 'createdAt', 'createdBy'])
+        && hasOnlyAllowedFields(['code', 'name', 'dob', 'gender', 'phone', 'address', 'history', 'allergies', 'createdAt', 'createdBy'])
+        && isReqString(data, 'code', 32)
+        && isReqString(data, 'name', 150)
+        && isOptString(data, 'dob', 32)
+        && isOptString(data, 'gender', 20)
+        && isOptString(data, 'phone', 32)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'history', 1000)
+        && isOptString(data, 'allergies', 500)
+        && isReqString(data, 'createdAt', 64)
+        && isReqString(data, 'createdBy', 128);
+    }
+
+    function isValidMedicine(data) {
+      return hasRequiredFields(['code', 'name', 'unit', 'price', 'cost', 'stock', 'minStock', 'createdAt', 'createdBy'])
+        && hasOnlyAllowedFields(['code', 'name', 'strength', 'form', 'unit', 'price', 'cost', 'stock', 'minStock', 'expiry', 'createdAt', 'createdBy'])
+        && isReqString(data, 'code', 32)
+        && isReqString(data, 'name', 150)
+        && isOptString(data, 'strength', 64)
+        && isOptString(data, 'form', 64)
+        && isReqString(data, 'unit', 32)
+        && isNonNegNumber(data, 'price')
+        && isNonNegNumber(data, 'cost')
+        && isNonNegNumber(data, 'stock')
+        && isNonNegNumber(data, 'minStock')
+        && isOptString(data, 'expiry', 32)
+        && isReqString(data, 'createdAt', 64)
+        && isReqString(data, 'createdBy', 128);
+    }
+
+    function isValidPrescription(data) {
+      return hasRequiredFields(['code', 'patientId', 'date', 'items', 'fee', 'paid', 'createdBy'])
+        && hasOnlyAllowedFields(['code', 'patientId', 'date', 'diagnosis', 'note', 'items', 'fee', 'paid', 'createdBy'])
+        && isReqString(data, 'code', 32)
+        && isReqString(data, 'patientId', 128)
+        && isReqString(data, 'date', 64)
+        && isOptString(data, 'diagnosis', 500)
+        && isOptString(data, 'note', 1000)
+        && data.items is list
+        && data.items.size() <= 50
+        && isNonNegNumber(data, 'fee')
+        && data.paid is bool
+        && isReqString(data, 'createdBy', 128);
+    }
+
+    function isValidIncome(data) {
+      return hasRequiredFields(['note', 'amount', 'date', 'createdBy'])
+        && hasOnlyAllowedFields(['note', 'amount', 'date', 'createdBy'])
+        && isReqString(data, 'note', 300)
+        && isNonNegNumber(data, 'amount')
+        && data.amount > 0
+        && isReqString(data, 'date', 64)
+        && isReqString(data, 'createdBy', 128);
+    }
+
+    function isValidSettings(data) {
+      return hasRequiredFields(['clinic', 'doctor'])
+        && hasOnlyAllowedFields(['clinic', 'doctor', 'address', 'phone', 'seq', 'updatedAt'])
+        && isReqString(data, 'clinic', 150)
+        && isReqString(data, 'doctor', 150)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'phone', 32)
+        && (!('seq' in data) || (data.seq is map && data.seq.keys().size() <= 5))
+        && isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidMember(data, memberEmail) {
+      return hasRequiredFields(['email', 'role', 'addedAt', 'addedBy'])
+        && hasOnlyAllowedFields(['email', 'name', 'role', 'addedAt', 'addedBy'])
+        && isValidEmail(data.email)
+        && data.email == memberEmail
+        && isOptString(data, 'name', 150)
+        && data.role == 'staff'
+        && isReqString(data, 'addedAt', 64)
+        && isReqString(data, 'addedBy', 128);
+    }
+
+    match /patients/{patientId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && isValidPatient(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && isValidPatient(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAuthorizedStaff();
+    }
+
+    match /medicines/{medicineId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && isValidMedicine(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && isValidMedicine(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAuthorizedStaff();
+    }
+
+    match /prescriptions/{prescriptionId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && isValidPrescription(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && isValidPrescription(request.resource.data)
+        && areImmutableFieldsUnchanged(['date', 'createdBy']);
+      allow delete: if isAuthorizedStaff();
+    }
+
+    match /incomes/{incomeId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && isValidIncome(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && isValidIncome(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy']);
+      allow delete: if isAuthorizedStaff();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isAuthorizedStaff() && settingId == 'clinic';
+      allow create: if isAdmin()
+        && settingId == 'clinic'
+        && isValidSettings(request.resource.data);
+      allow update: if settingId == 'clinic'
+        && isValidSettings(request.resource.data)
+        && (isAdmin()
+          || (isAuthorizedStaff()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seq', 'updatedAt'])));
+      allow delete: if false;
+    }
+
+    match /clinic_members/{memberEmail} {
+      allow get: if isAdmin()
+        || (isVerifiedEmail() && request.auth.token.email == memberEmail);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidMember(request.resource.data, memberEmail)
+        && request.resource.data.addedBy == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidMember(request.resource.data, memberEmail)
+        && areImmutableFieldsUnchanged(['email', 'addedAt', 'addedBy']);
+      allow delete: if isAdmin();
+    }
+  }
+}

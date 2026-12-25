@@ -89,55 +89,176 @@ const initials=n=>{const p=String(n).trim().split(/\s+/);return (p.length>1?p[p.
 const daysUntil=iso=>Math.ceil((new Date(iso)-new Date(todayISO()))/864e5);
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1800)}
 
-/* ================= Store ================= */
-const KEY='nmhcare_v1';
-let db;
-function save(){localStorage.setItem(KEY,JSON.stringify(db))}
-function load(){
-  try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){db=null}
-  if(!db||!db.patients)db=seed();
+/* ================= Store (Cloud sync) ================= */
+const KEY='nmhcare_v1';               // old on-device data (used only for migration)
+const ADMIN_EMAIL='huynhnghia010700@gmail.com';
+const COLS=['patients','medicines','prescriptions','incomes'];
+const DEFAULT_SETTINGS={clinic:'Phòng khám NMH Care',doctor:'Bác sĩ',address:'',phone:''};
+const emptyDb=()=>({settings:{...DEFAULT_SETTINGS},patients:[],medicines:[],prescriptions:[],incomes:[]});
+const emptySynced=()=>({patients:{},medicines:{},prescriptions:{},incomes:{}});
+let db=emptyDb();
+let synced=emptySynced();             // id -> stable JSON of last known cloud state
+const AUTH={user:null,state:'loading',isAdmin:false,loaded:{},err:''};
+let unsubs=[],pendingRender=false;
+
+function stable(v){
+  if(Array.isArray(v))return '['+v.map(stable).join(',')+']';
+  if(v&&typeof v==='object')return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';
+  return JSON.stringify(v);
 }
-function seed(){
-  const now=new Date();
-  const back=(d,h=9)=>{const x=new Date(now);x.setDate(x.getDate()-d);x.setHours(h,Math.floor(Math.random()*60));return x.toISOString()};
-  const exp=m=>{const x=new Date(now);x.setMonth(x.getMonth()+m);return dayISO(x)};
-  const meds=[
-    ['T001','Paracetamol','500mg','Viên nén','viên',1000,500,320,50,exp(14)],
-    ['T002','Amoxicillin','500mg','Viên nang','viên',2500,1400,180,40,exp(9)],
-    ['T003','Omeprazole','20mg','Viên nang','viên',3000,1600,25,30,exp(1)],
-    ['T004','Loratadine','10mg','Viên nén','viên',2000,900,90,30,exp(18)],
-    ['T005','Vitamin C','500mg','Viên sủi','viên',3500,2000,60,20,exp(6)],
-    ['T006','Oresol','27,9g','Gói bột','gói',4000,2500,12,20,exp(10)],
-    ['T007','Amlodipine','5mg','Viên nén','viên',1500,700,200,50,exp(20)],
-    ['T008','Metformin','850mg','Viên nén','viên',1800,800,150,50,exp(0)],
-    ['T009','Siro ho Prospan','100ml','Chai','chai',85000,62000,8,5,exp(11)],
-    ['T010','Natri clorid 0,9%','10ml','Lọ nhỏ mắt','lọ',5000,2500,40,15,exp(16)],
-  ].map(([code,name,strength,form,unit,price,cost,stock,minStock,expiry])=>({id:uid(),code,name,strength,form,unit,price,cost,stock,minStock,expiry}));
-  const pats=[
-    ['BN0001','Nguyễn Văn An','1958-03-12','Nam','0912345678','12 Lê Lợi, Q.1','Tăng huyết áp','Penicillin'],
-    ['BN0002','Trần Thị Bình','1985-07-21','Nữ','0987654321','45 Hai Bà Trưng, Q.3','',''],
-    ['BN0003','Lê Hoàng Cường','1972-11-02','Nam','0903111222','8 Nguyễn Trãi, Q.5','Đái tháo đường type 2',''],
-    ['BN0004','Phạm Thu Dung','2016-05-30','Nữ','0938222333','102 CMT8, Q.10','Hen phế quản','Aspirin'],
-    ['BN0005','Hoàng Minh Đức','1990-01-15','Nam','0977444555','27 Võ Văn Tần, Q.3','',''],
-    ['BN0006','Võ Thị Hạnh','1949-09-09','Nữ','0909666777','5 Pasteur, Q.1','Loãng xương, THA',''],
-  ].map(([code,name,dob,gender,phone,address,history,allergies],i)=>({id:uid(),code,name,dob,gender,phone,address,history,allergies,createdAt:back(30-i)}));
-  const M=c=>meds.find(m=>m.code===c);
-  const it=(c,s,t,c2,to,days,note='Uống sau ăn')=>{const m=M(c);const per=s+t+c2+to;return {medId:m.id,name:m.name+' '+m.strength,unit:m.unit,price:m.price,cost:m.cost,sang:s,trua:t,chieu:c2,toi:to,days,qty:per*days,note}};
-  const rx=[
-    [0,0,'Tăng huyết áp',[it('T007',1,0,0,0,30)],150000,true,8],
-    [1,0,'Viêm họng cấp',[it('T002',1,0,1,0,7),it('T001',1,0,1,0,3),it('T009',0,0,0,1,1,'5ml/lần trước ngủ')],150000,true,10],
-    [2,1,'Đái tháo đường type 2',[it('T008',1,0,1,0,30)],150000,true,14],
-    [3,3,'Viêm mũi dị ứng',[it('T004',0,0,0,1,10),it('T010',1,0,1,0,1,'Nhỏ mũi')],120000,true,9],
-    [4,0,'Rối loạn tiêu hoá',[it('T003',1,0,0,0,14),it('T006',1,0,1,0,3,'Pha 200ml nước')],150000,false,15],
-    [2,2,'Cảm cúm',[it('T001',1,1,1,0,3),it('T005',1,0,0,0,7)],100000,true,11],
-    [3,4,'Đau dạ dày',[it('T003',1,0,0,0,7)],150000,true,16],
-    [5,5,'Tăng huyết áp',[it('T007',1,0,0,0,30)],150000,true,9],
-    [6,1,'Sốt siêu vi',[it('T001',1,1,1,1,3),it('T006',1,1,0,0,2)],150000,true,10],
-    [8,3,'Ho kéo dài',[it('T009',1,0,1,0,1,'5ml/lần')],120000,true,15],
-    [10,2,'Tái khám ĐTĐ',[it('T008',1,0,1,0,30)],100000,true,8],
-    [12,0,'Tái khám THA',[it('T007',1,0,0,0,30)],100000,true,9],
-  ].map(([d,pi,dx,items,fee,paid,h],i)=>{const r={id:uid(),code:'DT'+String(i+1).padStart(4,'0'),patientId:pats[pi].id,date:back(d,h),diagnosis:dx,note:'Tái khám khi có bất thường',items,fee,paid};return r});
-  return {settings:{clinic:'Phòng khám NMH Care',doctor:'BS. Nguyễn Minh Hải',address:'123 Đường ABC, TP.HCM',phone:'0900 000 000'},patients:pats,medicines:meds,prescriptions:rx,incomes:[],seq:{bn:6,dt:12,t:10}};
+const ALLOWED_KEYS={
+  patients:['code','name','dob','gender','phone','address','history','allergies','createdAt','createdBy'],
+  medicines:['code','name','strength','form','unit','price','cost','stock','minStock','expiry','createdAt','createdBy'],
+  prescriptions:['code','patientId','date','diagnosis','note','items','fee','paid','createdBy'],
+  incomes:['note','amount','date','createdBy'],
+};
+function clampStr(v,max){return String(v??'').trim().slice(0,max)}
+function nonNeg(v){const n=+v;return Number.isFinite(n)&&n>=0?Math.min(n,1e11):0}
+function docData(col,o){
+  if(!o.createdBy)o.createdBy=AUTH.user.uid;
+  if((col==='patients'||col==='medicines')&&!o.createdAt)o.createdAt=new Date().toISOString();
+  const d={};
+  for(const k of ALLOWED_KEYS[col]){if(o[k]!==undefined&&o[k]!==null)d[k]=o[k]}
+  return d;
+}
+function nextCode(pre,list,n){let m=0;list.forEach(x=>{const c=String(x.code||'');if(c.startsWith(pre)){const k=parseInt(c.slice(pre.length),10);if(k>m)m=k}});return pre+String(m+1).padStart(n,'0')}
+function showErr(e){
+  let msg=e&&e.message||String(e);
+  try{const j=JSON.parse(msg);msg=j.error}catch(_){}
+  if(/permission|insufficient/i.test(msg))msg='Không có quyền thực hiện thao tác này';
+  toast('Lỗi lưu dữ liệu: '+msg);
+}
+// Push every local change (diff against last cloud state) to Firestore
+function save(){
+  if(AUTH.state!=='ready'||!window.FB)return;
+  const ops=[];
+  for(const c of COLS){
+    const seen=new Set();
+    for(const o of db[c]){
+      seen.add(o.id);const d=docData(c,o);const j=stable(d);
+      if(synced[c][o.id]!==j){ops.push({t:'set',path:c+'/'+o.id,d});synced[c][o.id]=j}
+    }
+    for(const id of Object.keys(synced[c]))if(!seen.has(id)){ops.push({t:'del',path:c+'/'+id});delete synced[c][id]}
+  }
+  if(ops.length)FB.commit(ops).catch(showErr);
+}
+function softRender(){
+  const a=document.activeElement;
+  if($('#layer').innerHTML||(a&&['INPUT','TEXTAREA','SELECT'].includes(a.tagName))){pendingRender=true;return}
+  render();
+}
+// Called by the Firebase module whenever sign-in state changes
+async function onAuth(user){
+  unsubs.forEach(u=>{try{u()}catch(_){}});unsubs=[];
+  db=emptyDb();synced=emptySynced();AUTH.loaded={};AUTH.err='';AUTH._migChecked=false;closeSheet();
+  if(!user){AUTH.user=null;AUTH.state='signedout';render();return}
+  AUTH.user=user;
+  const rawEmail=(user.email||'').trim();
+  const email=rawEmail.toLowerCase();
+  AUTH.isAdmin=rawEmail===ADMIN_EMAIL&&user.emailVerified;
+  AUTH.state='loading';render();
+  if(!AUTH.isAdmin){
+    try{
+      const ok=user.emailVerified&&((await FB.exists('clinic_members/'+rawEmail))||(email!==rawEmail&&await FB.exists('clinic_members/'+email)));
+      if(!ok){AUTH.state='denied';render();return}
+    }catch(e){AUTH.state='denied';render();return}
+  }
+  AUTH.state='ready';
+  COLS.forEach(c=>unsubs.push(FB.listen(c,docs=>{
+    db[c]=docs;synced[c]={};
+    docs.forEach(o=>{const d=docData(c,o);synced[c][o.id]=stable(d)});
+    AUTH.loaded[c]=true;
+    if(COLS.every(k=>AUTH.loaded[k]))maybeOfferMigration();
+    softRender();
+  },e=>{AUTH.err='Không tải được dữ liệu. Kiểm tra mạng hoặc quyền truy cập.';softRender()})));
+  unsubs.push(FB.listenDoc('settings/clinic',d=>{
+    if(d){const {seq,updatedAt,...s}=d;db.settings={...DEFAULT_SETTINGS,...s}}
+    else if(AUTH.isAdmin){FB.set('settings/clinic',{...DEFAULT_SETTINGS,updatedAt:new Date().toISOString()}).catch(()=>{})}
+    softRender();
+  },()=>{}));
+  render();
+}
+function signIn(){
+  FB.signIn().catch(e=>{
+    const code=e&&e.code||'';
+    if(['auth/popup-blocked','auth/popup-closed-by-user','auth/cancelled-popup-request','auth/unauthorized-domain'].includes(code)||window.self!==window.top){
+      AUTH.err='popup';render();
+    }else{toast('Đăng nhập thất bại: '+(e.message||code))}
+  });
+}
+function doSignOut(){if(confirm('Đăng xuất khỏi tài khoản này?'))FB.signOut()}
+
+/* ----- Migration: push old on-device data to the cloud ----- */
+function localData(){try{const d=JSON.parse(localStorage.getItem(KEY));return d&&d.patients?d:null}catch(e){return null}}
+function migKey(){return 'nmhcare_migrated_'+(AUTH.user&&AUTH.user.uid)}
+function maybeOfferMigration(){
+  if(AUTH._migChecked)return;AUTH._migChecked=true;
+  const d=localData();if(!d||localStorage.getItem(migKey()))return;
+  const n=COLS.reduce((s,c)=>s+(d[c]||[]).length,0);if(!n)return;
+  setTimeout(()=>openMigrate(d,true),300);
+}
+function openMigrate(d,auto){
+  d=d||localData();
+  if(!d){toast('Máy này không có dữ liệu cũ');return}
+  const cnt=c=>(d[c]||[]).length;
+  sheet(sheetHead('Đưa dữ liệu lên mây')+`
+  <div class="card p-4 text-sm space-y-1">
+    <p class="mb-2">${auto?'Tìm thấy dữ liệu đã lưu trên máy này:':'Dữ liệu trên máy/file:'}</p>
+    <div class="flex justify-between"><span>Bệnh nhân</span><b>${cnt('patients')}</b></div>
+    <div class="flex justify-between"><span>Thuốc trong tủ</span><b>${cnt('medicines')}</b></div>
+    <div class="flex justify-between"><span>Đơn thuốc</span><b>${cnt('prescriptions')}</b></div>
+    <div class="flex justify-between"><span>Khoản thu khác</span><b>${cnt('incomes')}</b></div>
+  </div>
+  <div class="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 mt-3">Nếu đây chỉ là <b>dữ liệu mẫu</b> (Nguyễn Văn An, Trần Thị Bình…), hãy chọn "Bỏ qua". Dữ liệu đã có trên mây sẽ không bị ghi đè.</div>
+  <div class="grid grid-cols-2 gap-2 mt-3">
+    <button class="btn btn-s" onclick="localStorage.setItem(migKey(),'skip');closeSheet()">Bỏ qua</button>
+    <button class="btn btn-p" id="migbtn" onclick="runMigrate()">Đưa lên mây</button>
+  </div>`);
+  window._migData=d;
+}
+function sanitizeLegacy(col,raw,idx){
+  if(!raw||!raw.id)return null;
+  const uid0=AUTH.user.uid,now=new Date().toISOString();
+  if(col==='patients'){
+    const name=clampStr(raw.name,150);if(!name)return null;
+    return {code:clampStr(raw.code,32)||('BN'+String(idx+1).padStart(4,'0')),name,dob:clampStr(raw.dob,32),gender:clampStr(raw.gender,20),phone:clampStr(raw.phone,32),address:clampStr(raw.address,300),history:clampStr(raw.history,1000),allergies:clampStr(raw.allergies,500),createdAt:clampStr(raw.createdAt,64)||now,createdBy:uid0};
+  }
+  if(col==='medicines'){
+    const name=clampStr(raw.name,150);if(!name)return null;
+    return {code:clampStr(raw.code,32)||('T'+String(idx+1).padStart(3,'0')),name,strength:clampStr(raw.strength,64),form:clampStr(raw.form,64),unit:clampStr(raw.unit,32)||'viên',price:nonNeg(raw.price),cost:nonNeg(raw.cost),stock:nonNeg(raw.stock),minStock:nonNeg(raw.minStock),expiry:clampStr(raw.expiry,32),createdAt:clampStr(raw.createdAt,64)||now,createdBy:uid0};
+  }
+  if(col==='prescriptions'){
+    const pid=clampStr(raw.patientId,128);if(!pid)return null;
+    const items=Array.isArray(raw.items)?raw.items.slice(0,50):[];
+    return {code:clampStr(raw.code,32)||('DT'+String(idx+1).padStart(4,'0')),patientId:pid,date:clampStr(raw.date,64)||now,diagnosis:clampStr(raw.diagnosis,500),note:clampStr(raw.note,1000),items,fee:nonNeg(raw.fee),paid:Boolean(raw.paid),createdBy:uid0};
+  }
+  if(col==='incomes'){
+    const note=clampStr(raw.note,300),amount=nonNeg(raw.amount);
+    if(!note||!(amount>0))return null;
+    return {note,amount,date:clampStr(raw.date,64)||now,createdBy:uid0};
+  }
+  return null;
+}
+async function runMigrate(){
+  const d=window._migData;if(!d)return;
+  const b=$('#migbtn');if(b){b.disabled=true;b.textContent='Đang tải lên...'}
+  const ops=[];let added=0;
+  for(const c of COLS){
+    const have=new Set(db[c].map(x=>x.id));
+    (d[c]||[]).forEach((raw,idx)=>{
+      if(!raw||!raw.id||have.has(String(raw.id)))return;
+      const data=sanitizeLegacy(c,raw,idx);
+      if(!data)return;
+      ops.push({t:'set',path:c+'/'+String(raw.id).replace(/\//g,'_'),d:data});added++;
+    });
+  }
+  try{
+    if(ops.length)await FB.commit(ops);
+    if(AUTH.isAdmin&&d.settings&&d.settings.clinic){
+      const s=d.settings;await FB.set('settings/clinic',{clinic:clampStr(s.clinic,150)||DEFAULT_SETTINGS.clinic,doctor:clampStr(s.doctor,150)||DEFAULT_SETTINGS.doctor,address:clampStr(s.address,300),phone:clampStr(s.phone,32),updatedAt:new Date().toISOString()});
+    }
+    localStorage.setItem(migKey(),'done');closeSheet();render();toast(`Đã đưa ${added} mục lên mây`);
+  }catch(e){showErr(e);if(b){b.disabled=false;b.textContent='Thử lại'}}
 }
 const pById=id=>db.patients.find(p=>p.id===id);
 const mById=id=>db.medicines.find(m=>m.id===id);
@@ -151,10 +272,36 @@ const S={tab:'home',q:'',medFilter:'all',revRange:'7',rxQ:'',draft:null};
 const TABS=[['home','Tổng quan','home'],['patients','Bệnh nhân','users'],['rx','Kê đơn','plus'],['meds','Tủ thuốc','pill'],['revenue','Doanh thu','chart']];
 function go(t){S.tab=t;if(t==='rx'&&!S.draft)newDraft();render();window.scrollTo(0,0)}
 function render(){
+  pendingRender=false;
+  if(AUTH.state!=='ready'){$('#nav').style.display='none';$('#app').innerHTML=vAuth();return}
+  $('#nav').style.display='';
   $('#nav').innerHTML=TABS.map(([k,l,i])=>k==='rx'
     ?`<button onclick="go('rx')" class="${S.tab===k?'on':''}"><span class="fab">${ic(i,26,2.5)}</span><span>${l}</span></button>`
     :`<button onclick="go('${k}')" class="${S.tab===k?'on':''}">${ic(i,22)}<span>${l}</span></button>`).join('');
-  $('#app').innerHTML=({home:vHome,patients:vPatients,rx:vRx,meds:vMeds,revenue:vRevenue})[S.tab]();
+  $('#app').innerHTML=(AUTH.err&&AUTH.err!=='popup'?`<div class="mx-4 mt-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm p-3" role="alert">${esc(AUTH.err)}</div>`:'')
+    +({home:vHome,patients:vPatients,rx:vRx,meds:vMeds,revenue:vRevenue})[S.tab]();
+}
+function vAuth(){
+  const logo=`<div class="w-20 h-20 rounded-3xl bg-white/15 border border-white/25 flex items-center justify-center mx-auto">${ic('pill',40,1.8)}</div>`;
+  const openLink=`<a href="${esc(location.href)}" target="_blank" rel="noopener noreferrer" class="btn bg-white text-[#1A435A] w-full py-3 mt-3">Mở trong trình duyệt để đăng nhập</a>`;
+  let body='';
+  if(AUTH.state==='loading'){
+    body=`<p class="text-white/80 mt-6">Đang tải...</p>`;
+  }else if(AUTH.state==='signedout'){
+    body=`<p class="text-white/80 mt-3 text-sm">Đăng nhập để xem và quản lý dữ liệu phòng khám</p>
+      <button onclick="signIn()" class="btn bg-white text-[#1A435A] w-full py-3 mt-8">
+        <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Đăng nhập bằng Google</button>
+      ${AUTH.err==='popup'?`<p class="text-amber-200 text-xs mt-4">Không mở được cửa sổ đăng nhập ở đây.</p>${openLink}`:''}
+      <p class="text-white/60 text-xs mt-6">Chỉ tài khoản được quản trị viên cấp quyền mới truy cập được.</p>`;
+  }else if(AUTH.state==='denied'){
+    body=`<div class="bg-white/10 border border-white/20 rounded-2xl p-4 mt-6 text-sm text-left">
+        <p class="font-semibold">Tài khoản chưa được cấp quyền</p>
+        <p class="text-white/80 mt-1">Email <b>${esc(AUTH.user&&AUTH.user.email||'')}</b> chưa có trong danh sách nhân viên. Hãy nhờ quản trị viên thêm email này trong mục Cài đặt → Nhân viên.</p></div>
+      <button onclick="FB.signOut()" class="btn bg-white text-[#1A435A] w-full py-3 mt-6">Đăng nhập tài khoản khác</button>`;
+  }
+  return `<div class="hero !rounded-none min-h-screen flex flex-col justify-center px-8 text-center">${logo}
+    <h1 class="text-2xl font-bold mt-5">NMH Care</h1><p class="text-white/70 text-sm">Quản lý phòng khám</p>${body}</div>`;
 }
 function header(title,sub,right=''){
   return `<div class="sticky top-0 z-20 bg-[#F6FBFF]/90 backdrop-blur px-4 pt-4 pb-3 flex items-center justify-between">
@@ -166,7 +313,7 @@ function sheet(html){
   $('#layer').innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet"><div class="grab"></div>${html}</div></div>`;
   document.body.style.overflow='hidden';
 }
-function closeSheet(){$('#layer').innerHTML='';document.body.style.overflow=''}
+function closeSheet(){$('#layer').innerHTML='';document.body.style.overflow='';if(pendingRender)setTimeout(render,0)}
 const sheetHead=t=>`<div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-[#1A435A]">${t}</h2><button onclick="closeSheet()" class="w-9 h-9 rounded-full bg-white border border-[#e3eef6] flex items-center justify-center text-[#4b6878]">${ic('x',18)}</button></div>`;
 const field=(label,name,val='',type='text',extra='')=>`<label class="block"><span class="lbl">${label}</span><input class="inp" name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
 const formData=id=>Object.fromEntries(new FormData(document.getElementById(id)).entries());
@@ -272,20 +419,21 @@ function openPatientForm(id){
   const p=id?pById(id):{gender:'Nam'};
   sheet(sheetHead(id?'Sửa bệnh nhân':'Thêm bệnh nhân')+`
   <form id="pf" class="space-y-3" onsubmit="event.preventDefault();savePatient('${id||''}')">
-    ${field('Họ và tên *','name',p.name,'text','required placeholder="Nguyễn Văn A"')}
+    ${field('Họ và tên *','name',p.name,'text','required maxlength="150" placeholder="Nguyễn Văn A"')}
     <div class="grid grid-cols-2 gap-3">${field('Ngày sinh','dob',p.dob,'date')}
       <label class="block"><span class="lbl">Giới tính</span><select name="gender" class="inp">${['Nam','Nữ','Khác'].map(g=>`<option ${p.gender===g?'selected':''}>${g}</option>`).join('')}</select></label></div>
-    ${field('Số điện thoại','phone',p.phone,'tel','inputmode="tel" placeholder="09xx xxx xxx"')}
-    ${field('Địa chỉ','address',p.address)}
-    ${field('Tiền sử bệnh','history',p.history,'text','placeholder="VD: Tăng huyết áp"')}
-    ${field('Dị ứng thuốc','allergies',p.allergies,'text','placeholder="Để trống nếu không"')}
+    ${field('Số điện thoại','phone',p.phone,'tel','maxlength="32" inputmode="tel" placeholder="09xx xxx xxx"')}
+    ${field('Địa chỉ','address',p.address,'text','maxlength="300"')}
+    ${field('Tiền sử bệnh','history',p.history,'text','maxlength="1000" placeholder="VD: Tăng huyết áp"')}
+    ${field('Dị ứng thuốc','allergies',p.allergies,'text','maxlength="500" placeholder="Để trống nếu không"')}
     <button class="btn btn-p w-full py-3 mt-2">${ic('check',18)} Lưu</button>
   </form>`);
 }
 function savePatient(id){
-  const f=formData('pf');if(!f.name.trim())return;
-  if(id){Object.assign(pById(id),f);toast('Đã cập nhật')}
-  else{db.seq.bn++;const p={id:uid(),code:'BN'+String(db.seq.bn).padStart(4,'0'),createdAt:new Date().toISOString(),...f};db.patients.push(p);toast('Đã thêm bệnh nhân');
+  const f=formData('pf');const name=clampStr(f.name,150);if(!name)return toast('Vui lòng nhập họ tên');
+  const clean={name,dob:clampStr(f.dob,32),gender:clampStr(f.gender,20),phone:clampStr(f.phone,32),address:clampStr(f.address,300),history:clampStr(f.history,1000),allergies:clampStr(f.allergies,500)};
+  if(id){Object.assign(pById(id),clean);toast('Đã cập nhật')}
+  else{const p={id:uid(),code:nextCode('BN',db.patients,4),createdAt:new Date().toISOString(),...clean};db.patients.push(p);toast('Đã thêm bệnh nhân');
     if(S.tab==='rx'&&S.draft){S.draft.patientId=p.id}}
   save();closeSheet();render();
 }
@@ -311,7 +459,7 @@ function vRx(){
       :`<button onclick="pickPatient()" class="w-full border-2 border-dashed border-[#bcd6e6] rounded-xl py-4 text-[#4987A4] font-semibold flex items-center justify-center gap-2">${ic('search',18)} Chọn bệnh nhân</button>`}
     </div>
     <div class="card p-4 space-y-3">
-      <label class="block"><span class="lbl">Chẩn đoán</span><input class="inp" value="${esc(d.diagnosis)}" oninput="S.draft.diagnosis=this.value" placeholder="VD: Viêm họng cấp"></label>
+      <label class="block"><span class="lbl">Chẩn đoán</span><input class="inp" maxlength="500" value="${esc(d.diagnosis)}" oninput="S.draft.diagnosis=this.value.slice(0,500)" placeholder="VD: Viêm họng cấp"></label>
     </div>
     <div class="card p-4">
       <div class="flex items-center justify-between mb-2"><span class="font-bold text-[#1A435A]">Thuốc (${d.items.length})</span><button onclick="pickMed()" class="btn btn-s !py-1.5 !px-3 text-sm">${ic('plus',16)} Thêm thuốc</button></div>
@@ -325,10 +473,10 @@ function vRx(){
     </div>
     <div class="card p-4 space-y-3">
       <div class="grid grid-cols-2 gap-3">
-        <label class="block"><span class="lbl">Tiền khám (đ)</span><input class="inp" type="number" inputmode="numeric" value="${d.fee}" oninput="S.draft.fee=+this.value||0;updTotal()"></label>
+        <label class="block"><span class="lbl">Tiền khám (đ)</span><input class="inp" type="number" min="0" inputmode="numeric" value="${d.fee}" oninput="S.draft.fee=nonNeg(this.value);updTotal()"></label>
         <label class="block"><span class="lbl">Thanh toán</span><select class="inp" onchange="S.draft.paid=this.value==='1'"><option value="1" ${d.paid?'selected':''}>Đã thu</option><option value="0" ${!d.paid?'selected':''}>Chưa thu</option></select></label>
       </div>
-      <label class="block"><span class="lbl">Lời dặn</span><textarea class="inp" rows="2" oninput="S.draft.note=this.value" placeholder="VD: Tái khám sau 7 ngày">${esc(d.note)}</textarea></label>
+      <label class="block"><span class="lbl">Lời dặn</span><textarea class="inp" rows="2" maxlength="1000" oninput="S.draft.note=this.value.slice(0,1000)" placeholder="VD: Tái khám sau 7 ngày">${esc(d.note)}</textarea></label>
     </div>
     <div class="card p-4 text-sm space-y-1">
       <div class="flex justify-between"><span class="text-[#6b8796]">Tiền thuốc</span><span>${money(med)}</span></div>
@@ -353,6 +501,7 @@ function pickList(q){q=norm(q);return db.patients.filter(p=>!q||norm(p.name+p.ph
 function filterPick(q){$('#pick').innerHTML=pickList(q)}
 function pickMed(editIdx){
   if(editIdx!==undefined){return medDose(S.draft.items[editIdx].medId,editIdx)}
+  if(S.draft.items.length>=50)return toast('Tối đa 50 thuốc mỗi đơn');
   sheet(sheetHead('Chọn thuốc')+`<input class="inp" placeholder="Tìm tên thuốc..." oninput="$('#mpick').innerHTML=mPickList(this.value)" autofocus><div id="mpick" class="mt-3 space-y-2">${mPickList('')}</div>`);
 }
 function mPickList(q){q=norm(q);return db.medicines.filter(m=>!q||norm(m.name+m.code).includes(q)).map(m=>`
@@ -371,7 +520,7 @@ function medDose(mid,editIdx){
       <label class="block"><span class="lbl">Số ngày</span><input class="inp" type="number" min="1" name="days" value="${i.days}" oninput="calcQty()"></label>
       <label class="block"><span class="lbl">Tổng số lượng</span><input class="inp font-bold" type="number" min="1" step="0.5" name="qty" id="dqty" value="${i.qty||''}"></label>
     </div>
-    <div><span class="lbl">Cách dùng</span><input class="inp" name="note" value="${esc(i.note)}" list="notes">
+    <div><span class="lbl">Cách dùng</span><input class="inp" maxlength="200" name="note" value="${esc(i.note)}" list="notes">
       <datalist id="notes"><option>Uống sau ăn</option><option>Uống trước ăn 30 phút</option><option>Uống khi sốt trên 38,5°C</option><option>Nhai trước khi nuốt</option><option>Pha với nước</option><option>Nhỏ mắt/mũi</option><option>Bôi ngoài da</option></datalist></div>
     <p id="dwarn" class="text-sm text-red-600 hidden"></p>
     <button class="btn btn-p w-full py-3">${ic('check',18)} ${editIdx!==undefined?'Cập nhật':'Thêm vào đơn'}</button>
@@ -384,7 +533,7 @@ function addItem(mid,editIdx){
   if(qty<=0){$('#dwarn').textContent='Số lượng phải lớn hơn 0';$('#dwarn').classList.remove('hidden');return}
   const used=S.draft.items.reduce((s,x,k)=>s+(x.medId===mid&&k!==editIdx?x.qty:0),0);
   if(qty+used>m.stock){$('#dwarn').textContent=`Không đủ thuốc trong tủ (còn ${m.stock-used} ${m.unit})`;$('#dwarn').classList.remove('hidden');return}
-  const it={medId:mid,name:m.name+' '+m.strength,unit:m.unit,price:m.price,cost:m.cost,sang:+f.sang||0,trua:+f.trua||0,chieu:+f.chieu||0,toi:+f.toi||0,days:+f.days||1,qty,note:f.note};
+  const it={medId:mid,name:m.name+' '+m.strength,unit:m.unit,price:m.price,cost:m.cost,sang:nonNeg(f.sang),trua:nonNeg(f.trua),chieu:nonNeg(f.chieu),toi:nonNeg(f.toi),days:Math.max(1,+f.days||1),qty,note:clampStr(f.note,200)};
   if(editIdx!==null)S.draft.items[editIdx]=it;else S.draft.items.push(it);
   closeSheet();render();
 }
@@ -393,9 +542,8 @@ function saveRx(){
   if(!d.patientId)return toast('Vui lòng chọn bệnh nhân');
   if(!d.items.length&&!d.fee)return toast('Đơn chưa có thuốc');
   for(const i of d.items){const m=mById(i.medId);if(!m||m.stock<i.qty)return toast(`Không đủ tồn kho: ${i.name}`)}
-  d.items.forEach(i=>{mById(i.medId).stock-=i.qty});
-  db.seq.dt++;
-  const r={id:uid(),code:'DT'+String(db.seq.dt).padStart(4,'0'),date:new Date().toISOString(),...JSON.parse(JSON.stringify(d))};
+  d.items.forEach(i=>{mById(i.medId).stock=Math.max(0,mById(i.medId).stock-i.qty)});
+  const r={id:uid(),code:nextCode('DT',db.prescriptions,4),date:new Date().toISOString(),patientId:d.patientId,diagnosis:clampStr(d.diagnosis,500),note:clampStr(d.note,1000),items:JSON.parse(JSON.stringify(d.items.slice(0,50))),fee:nonNeg(d.fee),paid:Boolean(d.paid)};
   db.prescriptions.push(r);save();newDraft();render();toast('Đã lưu đơn & trừ kho');openRx(r.id);
 }
 function openRxList(){
@@ -479,9 +627,9 @@ function openMedForm(id){
   const m=id?mById(id):{unit:'viên',form:'Viên nén',minStock:20,stock:0};
   sheet(sheetHead(id?'Sửa thông tin thuốc':'Thêm thuốc mới')+`
   <form id="mf" class="space-y-3" onsubmit="event.preventDefault();saveMed('${id||''}')">
-    ${field('Tên thuốc *','name',m.name,'text','required placeholder="VD: Paracetamol"')}
-    <div class="grid grid-cols-2 gap-3">${field('Hàm lượng','strength',m.strength,'text','placeholder="500mg"')}${field('Dạng bào chế','form',m.form)}</div>
-    <div class="grid grid-cols-2 gap-3">${field('Đơn vị *','unit',m.unit,'text','required placeholder="viên, gói, chai"')}${field('Hạn sử dụng','expiry',m.expiry,'date')}</div>
+    ${field('Tên thuốc *','name',m.name,'text','required maxlength="150" placeholder="VD: Paracetamol"')}
+    <div class="grid grid-cols-2 gap-3">${field('Hàm lượng','strength',m.strength,'text','maxlength="64" placeholder="500mg"')}${field('Dạng bào chế','form',m.form,'text','maxlength="64"')}</div>
+    <div class="grid grid-cols-2 gap-3">${field('Đơn vị *','unit',m.unit,'text','required maxlength="32" placeholder="viên, gói, chai"')}${field('Hạn sử dụng','expiry',m.expiry,'date')}</div>
     <div class="grid grid-cols-2 gap-3">${field('Giá nhập (đ)','cost',m.cost,'number','inputmode="numeric" min="0"')}${field('Giá bán (đ) *','price',m.price,'number','inputmode="numeric" min="0" required')}</div>
     <div class="grid grid-cols-2 gap-3">${field('Tồn kho','stock',m.stock,'number','inputmode="numeric" min="0"')}${field('Mức cảnh báo','minStock',m.minStock,'number','inputmode="numeric" min="0"')}</div>
     <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu</button>
@@ -489,9 +637,11 @@ function openMedForm(id){
   </form>`);
 }
 function saveMed(id){
-  const f=formData('mf');['cost','price','stock','minStock'].forEach(k=>f[k]=+f[k]||0);
-  if(id){Object.assign(mById(id),f);toast('Đã cập nhật')}
-  else{db.seq.t++;db.medicines.push({id:uid(),code:'T'+String(db.seq.t).padStart(3,'0'),...f});toast('Đã thêm thuốc')}
+  const f=formData('mf');const name=clampStr(f.name,150),unit=clampStr(f.unit,32);
+  if(!name||!unit)return toast('Vui lòng nhập tên thuốc và đơn vị');
+  const clean={name,strength:clampStr(f.strength,64),form:clampStr(f.form,64),unit,expiry:clampStr(f.expiry,32),cost:nonNeg(f.cost),price:nonNeg(f.price),stock:nonNeg(f.stock),minStock:nonNeg(f.minStock)};
+  if(id){Object.assign(mById(id),clean);toast('Đã cập nhật')}
+  else{db.medicines.push({id:uid(),code:nextCode('T',db.medicines,3),createdAt:new Date().toISOString(),...clean});toast('Đã thêm thuốc')}
   save();closeSheet();render();
 }
 function delMed(id){if(!confirm('Xoá thuốc khỏi tủ?'))return;db.medicines=db.medicines.filter(m=>m.id!==id);save();closeSheet();render();toast('Đã xoá')}
@@ -501,11 +651,11 @@ function openStockIn(id){
   <form id="sf" class="space-y-3" onsubmit="event.preventDefault();stockIn('${id}')">
     <p class="text-sm text-[#6b8796]">Tồn hiện tại: <b>${m.stock} ${m.unit}</b></p>
     ${field('Số lượng nhập ('+m.unit+')','qty','','number','required min="1" inputmode="numeric" autofocus')}
-    <div class="grid grid-cols-2 gap-3">${field('Giá nhập mới (đ)','cost',m.cost,'number','inputmode="numeric"')}${field('Hạn sử dụng lô mới','expiry',m.expiry,'date')}</div>
+    <div class="grid grid-cols-2 gap-3">${field('Giá nhập mới (đ)','cost',m.cost,'number','min="0" inputmode="numeric"')}${field('Hạn sử dụng lô mới','expiry',m.expiry,'date')}</div>
     <button class="btn btn-p w-full py-3">${ic('box',18)} Nhập kho</button>
   </form>`);
 }
-function stockIn(id){const m=mById(id),f=formData('sf');const q=+f.qty||0;if(q<=0)return;m.stock+=q;if(f.cost)m.cost=+f.cost;if(f.expiry)m.expiry=f.expiry;save();closeSheet();render();toast(`Đã nhập ${q} ${m.unit}`)}
+function stockIn(id){const m=mById(id),f=formData('sf');const q=nonNeg(f.qty);if(!(q>0))return;m.stock=nonNeg(m.stock+q);if(f.cost!=='')m.cost=nonNeg(f.cost);if(f.expiry)m.expiry=clampStr(f.expiry,32);save();closeSheet();render();toast(`Đã nhập ${q} ${m.unit}`)}
 
 /* ================= REVENUE ================= */
 function vRevenue(){
@@ -555,35 +705,130 @@ function vRevenue(){
 function openIncome(){
   sheet(sheetHead('Thêm khoản thu khác')+`
   <form id="if" class="space-y-3" onsubmit="event.preventDefault();saveIncome()">
-    ${field('Nội dung','note','','text','required placeholder="VD: Tiêm, truyền dịch, xét nghiệm..."')}
+    ${field('Nội dung','note','','text','required maxlength="300" placeholder="VD: Tiêm, truyền dịch, xét nghiệm..."')}
     ${field('Số tiền (đ)','amount','','number','required min="1" inputmode="numeric"')}
     ${field('Ngày','date',todayISO(),'date')}
     <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu</button></form>`);
 }
-function saveIncome(){const f=formData('if');const d=new Date(f.date+'T'+new Date().toTimeString().slice(0,8));db.incomes.push({id:uid(),note:f.note,amount:+f.amount,date:d.toISOString()});save();closeSheet();render();toast('Đã thêm khoản thu')}
+function saveIncome(){const f=formData('if');const note=clampStr(f.note,300),amount=nonNeg(f.amount);if(!note||!(amount>0))return toast('Vui lòng nhập nội dung và số tiền > 0');const dt=f.date||todayISO();const d=new Date(dt+'T'+new Date().toTimeString().slice(0,8));db.incomes.push({id:uid(),note,amount,date:Number.isNaN(d.getTime())?new Date().toISOString():d.toISOString()});save();closeSheet();render();toast('Đã thêm khoản thu')}
 function delIncome(id){if(confirm('Xoá khoản thu này?')){db.incomes=db.incomes.filter(x=>x.id!==id);save();render()}}
 
 /* ================= SETTINGS ================= */
 function openSettings(){
-  const s=db.settings;
-  sheet(sheetHead('Cài đặt phòng khám')+`
-  <form id="stf" class="space-y-3" onsubmit="event.preventDefault();Object.assign(db.settings,formData('stf'));save();closeSheet();render();toast('Đã lưu')">
-    ${field('Tên phòng khám','clinic',s.clinic)}${field('Bác sĩ','doctor',s.doctor)}${field('Địa chỉ (in trên đơn)','address',s.address)}${field('Điện thoại','phone',s.phone,'tel')}
-    <button class="btn btn-p w-full py-3">${ic('check',18)} Lưu cài đặt</button></form>
+  const s=db.settings,u=AUTH.user||{},ro=AUTH.isAdmin?'':'disabled';
+  const local=localData();
+  sheet(sheetHead('Cài đặt')+`
+  <div class="card p-4 flex items-center gap-3">
+    ${u.photoURL?`<img src="${esc(u.photoURL)}" class="w-11 h-11 rounded-2xl" referrerpolicy="no-referrer">`:`<span class="w-11 h-11 rounded-2xl bg-[#D3EBF9] text-[#1A435A] font-bold flex items-center justify-center">${initials(u.displayName||u.email||'?')}</span>`}
+    <div class="flex-1 min-w-0"><p class="font-semibold truncate">${esc(u.displayName||'')}</p><p class="text-xs text-[#6b8796] truncate">${esc(u.email||'')} · ${AUTH.isAdmin?'Quản trị viên':'Nhân viên'}</p></div>
+    <button onclick="doSignOut()" class="btn btn-d !px-3 !py-2 text-sm">Đăng xuất</button>
+  </div>
+  <form id="stf" class="space-y-3 mt-4" onsubmit="event.preventDefault();saveSettings()">
+    <p class="font-bold text-[#1A435A]">Thông tin phòng khám ${AUTH.isAdmin?'':'<span class="text-xs font-normal text-[#6b8796]">(chỉ quản trị viên sửa được)</span>'}</p>
+    ${field('Tên phòng khám','clinic',s.clinic,'text',ro+' required maxlength="150"')}${field('Bác sĩ','doctor',s.doctor,'text',ro+' required maxlength="150"')}${field('Địa chỉ (in trên đơn)','address',s.address,'text',ro+' maxlength="300"')}${field('Điện thoại','phone',s.phone,'tel',ro+' maxlength="32"')}
+    ${AUTH.isAdmin?`<button class="btn btn-p w-full py-3">${ic('check',18)} Lưu thông tin</button>`:''}</form>
+  ${AUTH.isAdmin?`<button onclick="openStaff()" class="card w-full p-4 mt-4 flex items-center gap-3 text-left"><span class="w-9 h-9 rounded-xl bg-[#D3EBF9] text-[#1A435A] flex items-center justify-center">${ic('users',18)}</span><div class="flex-1"><p class="font-semibold text-sm">Nhân viên được truy cập</p><p class="text-xs text-[#6b8796]">Thêm/xoá email được phép đăng nhập</p></div></button>`:''}
   <div class="card p-4 mt-4 space-y-2">
     <p class="font-bold text-[#1A435A]">Dữ liệu</p>
-    <p class="text-xs text-[#6b8796]">Dữ liệu được lưu ngay trên trình duyệt của máy này. Hãy sao lưu định kỳ.</p>
-    <button onclick="exportData()" class="btn btn-s w-full">Sao lưu (tải file .json)</button>
-    <label class="btn btn-s w-full cursor-pointer">Khôi phục từ file<input type="file" accept=".json" class="hidden" onchange="importData(this.files[0])"></label>
-    <button onclick="if(confirm('Xoá toàn bộ dữ liệu và nạp lại dữ liệu mẫu?')){db=seed();save();closeSheet();S.draft=null;go('home')}" class="btn btn-d w-full">Nạp lại dữ liệu mẫu</button>
-    <button onclick="if(confirm('Xoá TOÀN BỘ dữ liệu, bắt đầu trống?')){db={settings:db.settings,patients:[],medicines:[],prescriptions:[],incomes:[],seq:{bn:0,dt:0,t:0}};save();closeSheet();S.draft=null;go('home')}" class="btn btn-d w-full">Xoá hết, bắt đầu trống</button>
+    <p class="text-xs text-[#6b8796]">Dữ liệu được lưu trực tuyến và đồng bộ giữa các máy đã đăng nhập.</p>
+    ${local?`<button onclick="openMigrate()" class="btn btn-p w-full">Đưa dữ liệu cũ trên máy này lên mây</button>`:''}
+    <button onclick="exportData()" class="btn btn-s w-full">Tải file sao lưu (.json)</button>
+    <label class="btn btn-s w-full cursor-pointer">Tải lên từ file sao lưu<input type="file" accept=".json" class="hidden" onchange="importData(this.files[0])"></label>
   </div>`);
 }
+async function saveSettings(){
+  if(!AUTH.isAdmin)return;
+  const f=formData('stf');
+  try{await FB.set('settings/clinic',{clinic:f.clinic.trim()||DEFAULT_SETTINGS.clinic,doctor:f.doctor.trim()||DEFAULT_SETTINGS.doctor,address:f.address||'',phone:f.phone||'',updatedAt:new Date().toISOString()});closeSheet();render();toast('Đã lưu')}
+  catch(e){showErr(e)}
+}
+async function openStaff(){
+  sheet(sheetHead('Nhân viên được truy cập')+`<p class="text-sm text-[#6b8796]">Đang tải...</p>`);
+  let list=[];
+  try{list=await FB.list('clinic_members')}catch(e){showErr(e)}
+  sheet(sheetHead('Nhân viên được truy cập')+`
+  <p class="text-xs text-[#6b8796] mb-3">Chỉ các tài khoản Google dưới đây (và bạn) mới đăng nhập được.</p>
+  <form id="stff" class="card p-3 space-y-2" onsubmit="event.preventDefault();addStaff()">
+    ${field('Email Google','email','','email','required maxlength="320" placeholder="tenbacsi@gmail.com"')}
+    ${field('Tên / chức vụ (tuỳ chọn)','name','','text','maxlength="150" placeholder="VD: Điều dưỡng Lan"')}
+    <button class="btn btn-p w-full">${ic('plus',16)} Thêm nhân viên</button>
+  </form>
+  <div class="space-y-2 mt-3">
+    <div class="card p-3 flex items-center gap-3"><div class="flex-1 min-w-0"><p class="font-semibold text-sm truncate">${esc(ADMIN_EMAIL)}</p><p class="text-xs text-[#6b8796]">Quản trị viên</p></div></div>
+    ${list.map(m=>`<div class="card p-3 flex items-center gap-3"><div class="flex-1 min-w-0"><p class="font-semibold text-sm truncate">${esc(m.email)}</p><p class="text-xs text-[#6b8796]">${esc(m.name||'Nhân viên')}</p></div>
+      <button onclick="delStaff('${esc(m.id)}')" class="text-red-500">${ic('trash',18)}</button></div>`).join('')}
+  </div>`);
+}
+async function addStaff(){
+  const f=formData('stff');const email=f.email.trim().toLowerCase();
+  if(!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$/.test(email))return toast('Email không hợp lệ');
+  const d={email,role:'staff',addedAt:new Date().toISOString(),addedBy:AUTH.user.uid};if(f.name.trim())d.name=f.name.trim().slice(0,150);
+  try{await FB.set('clinic_members/'+email,d);toast('Đã thêm '+email);openStaff()}catch(e){showErr(e)}
+}
+async function delStaff(id){
+  if(!confirm('Xoá quyền truy cập của '+id+'?'))return;
+  try{await FB.del('clinic_members/'+id);toast('Đã xoá');openStaff()}catch(e){showErr(e)}
+}
 function exportData(){const b=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`nmhcare-backup-${todayISO()}.json`;a.click()}
-function importData(f){if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.patients)throw 0;db=d;save();closeSheet();S.draft=null;go('home');toast('Đã khôi phục')}catch(e){toast('File không hợp lệ')}};rd.readAsText(f)}
+function importData(f){if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.patients)throw 0;openMigrate(d,false)}catch(e){toast('File không hợp lệ')}};rd.readAsText(f)}
 
 /* ================= Boot ================= */
-load();save();render();
+if(location.hostname==='127.0.0.1'){const u=new URL(location.href);u.hostname='localhost';location.replace(u.toString())}
+render();
+</script>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithPopup,GoogleAuthProvider,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,getDoc,getDocs,setDoc,deleteDoc} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const firebaseConfig={
+  apiKey:"AIzaSyBc2FY1WwnoT-os78WkLe0vMOEBkH5TzIs",
+  authDomain:"sublime-woodland-8c43l.firebaseapp.com",
+  projectId:"sublime-woodland-8c43l",
+  storageBucket:"sublime-woodland-8c43l.firebasestorage.app",
+  messagingSenderId:"25169893859",
+  appId:"1:25169893859:web:3e6bd545dbb57723a728d6",
+  firestoreDatabaseId:"nmh-care-db"
+};
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+let fdb;
+try{fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})},firebaseConfig.firestoreDatabaseId)}
+catch(e){fdb=initializeFirestore(app,{},firebaseConfig.firestoreDatabaseId)}
+
+// Structured Firestore error info (surfaced on permission errors)
+function handleFirestoreError(error,operationType,path){
+  const u=auth.currentUser;
+  const errInfo={error:error instanceof Error?error.message:String(error),operationType,path,
+    authInfo:{userId:u?.uid,email:u?.email,emailVerified:u?.emailVerified,isAnonymous:u?.isAnonymous,tenantId:u?.tenantId,
+      providerInfo:u?.providerData?.map(p=>({providerId:p.providerId,email:p.email}))||[]}};
+  console.error('Firestore Error: ',JSON.stringify(errInfo));
+  return new Error(JSON.stringify(errInfo));
+}
+const ref=path=>doc(fdb,...path.split('/'));
+
+window.FB={
+  signIn:()=>signInWithPopup(auth,new GoogleAuthProvider()),
+  signOut:()=>signOut(auth),
+  async exists(path){try{return (await getDoc(ref(path))).exists()}catch(e){throw handleFirestoreError(e,'get',path)}},
+  async list(col){try{return (await getDocs(collection(fdb,col))).docs.map(d=>({id:d.id,...d.data()}))}catch(e){throw handleFirestoreError(e,'list',col)}},
+  async set(path,data){try{await setDoc(ref(path),data)}catch(e){throw handleFirestoreError(e,'write',path)}},
+  async del(path){try{await deleteDoc(ref(path))}catch(e){throw handleFirestoreError(e,'delete',path)}},
+  async commit(ops){
+    for(let i=0;i<ops.length;i+=400){
+      const b=writeBatch(fdb);
+      ops.slice(i,i+400).forEach(o=>o.t==='del'?b.delete(ref(o.path)):b.set(ref(o.path),o.d));
+      try{await b.commit()}catch(e){throw handleFirestoreError(e,'write',ops[i].path)}
+    }
+  },
+  listen(col,cb,err){
+    return onSnapshot(collection(fdb,col),s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),e=>{handleFirestoreError(e,'list',col);err&&err(e)});
+  },
+  listenDoc(path,cb,err){
+    return onSnapshot(ref(path),s=>cb(s.exists()?s.data():null),e=>{handleFirestoreError(e,'get',path);err&&err(e)});
+  },
+};
+onAuthStateChanged(auth,user=>window.onAuth(user));
 </script>
 </body>
 </html>

@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "Patient": {
+      "title": "Patient",
+      "description": "Clinic patient record",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 150 },
+        "dob": { "type": "string", "maxLength": 32 },
+        "gender": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "history": { "type": "string", "maxLength": 1000 },
+        "allergies": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "name", "createdAt", "createdBy"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Medicine cabinet item",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 150 },
+        "strength": { "type": "string", "maxLength": 64 },
+        "form": { "type": "string", "maxLength": 64 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "price": { "type": "number" },
+        "cost": { "type": "number" },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "expiry": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "name", "unit", "price", "cost", "stock", "minStock", "createdAt", "createdBy"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Patient prescription with medicine items and billing",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "diagnosis": { "type": "string", "maxLength": 500 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "items": { "type": "array", "maxItems": 50 },
+        "fee": { "type": "number" },
+        "paid": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "patientId", "date", "items", "fee", "paid", "createdBy"]
+    },
+    "Income": {
+      "title": "Income",
+      "description": "Other clinic income record",
+      "type": "object",
+      "properties": {
+        "note": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["note", "amount", "date", "createdBy"]
+    },
+    "ClinicSettings": {
+      "title": "ClinicSettings",
+      "description": "Clinic profile and sequence counters",
+      "type": "object",
+      "properties": {
+        "clinic": { "type": "string", "maxLength": 150 },
+        "doctor": { "type": "string", "maxLength": 150 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "seq": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["clinic", "doctor"]
+    },
+    "ClinicMember": {
+      "title": "ClinicMember",
+      "description": "Authorized staff email entry",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 320 },
+        "name": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "maxLength": 32 },
+        "addedAt": { "type": "string", "maxLength": 64 },
+        "addedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["email", "role", "addedAt", "addedBy"]
+    }
+  },
+  "firestore": {
+    "/patients/{patientId}": {
+      "schema": "Patient",
+      "description": "Patients managed by authorized clinic staff"
+    },
+    "/medicines/{medicineId}": {
+      "schema": "Medicine",
+      "description": "Clinic medicine inventory"
+    },
+    "/prescriptions/{prescriptionId}": {
+      "schema": "Prescription",
+      "description": "Prescriptions issued to patients"
+    },
+    "/incomes/{incomeId}": {
+      "schema": "Income",
+      "description": "Additional clinic revenue entries"
+    },
+    "/settings/{settingId}": {
+      "schema": "ClinicSettings",
+      "description": "Clinic configuration document (id: clinic)"
+    },
+    "/clinic_members/{memberEmail}": {
+      "schema": "ClinicMember",
+      "description": "Allowlist of authorized staff emails managed by admin"
+    }
+  }
+}
